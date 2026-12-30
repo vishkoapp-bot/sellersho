@@ -679,54 +679,72 @@ func (r *StoreRepository) CreateSellerTicket(ctx context.Context, userID, subjec
 }
 
 func (r *StoreRepository) RequestStoreChange(ctx context.Context, userID, slug, kind, value string) error {
+	_, err := r.RequestStoreChangeReceipt(ctx, userID, slug, kind, value)
+	return err
+}
+
+// RequestStoreChangeReceipt also serves older clients requesting a review of
+// an already verified domain. New registrations still require a quota slot.
+func (r *StoreRepository) RequestStoreChangeReceipt(ctx context.Context, userID, slug, kind, value string) (string, error) {
 	store, err := r.OwnedStore(ctx, userID, slug)
 	if err != nil {
-		return err
+		return "", err
 	}
-	if kind != "store_name" && kind != "store_slug" && kind != "custom_domain" {
-		return ErrStoreInput
+	if kind != "custom_domain" {
+		change, err := r.RequestStoreIdentityChange(ctx, userID, store.ID, kind, value)
+		return change.ID, err
 	}
-	if kind == "custom_domain" {
-		d, err := customdomain.Normalize(value)
-		if err != nil {
-			return ErrStoreInput
-		}
-		// A re-review of an already active domain consumes no new slot. New
-		// registrations must always go through account quota and DNS checks.
-		requestID := "req-" + uuid.NewString()
-		tx, err := r.db.BeginTx(ctx, nil)
-		if err != nil {
-			return err
-		}
-		defer tx.Rollback()
-		res, err := tx.ExecContext(ctx, `INSERT INTO pending_approvals(id,entity_type,target_id,title,requested_data,requested_by,status)
-   SELECT $1,'custom_domain',d.store_id,$2,jsonb_build_object('value',d.domain,'storeId',d.store_id),$3::varchar,'pending'
-   FROM store_domains d JOIN stores s ON d.store_id=s.id
-   WHERE d.domain=$4 AND d.store_id=$5 AND d.status='active' AND d.verified_at IS NOT NULL AND s.owner_user_id::text=$3::varchar`,
-			requestID, "بازبینی دامنه "+d, userID, d, store.ID)
-		if err != nil {
-			return err
-		}
-		if n, err := res.RowsAffected(); err != nil {
-			return err
-		} else if n > 0 {
-			if err = notifyApprovalReviewersTx(ctx, tx, requestID); err != nil {
-				return err
-			}
-			if err = tx.Commit(); err != nil {
-				return err
-			}
-			customdomain.DefaultAllowCache.Invalidate(d)
-			return nil
-		}
+	d, err := customdomain.Normalize(value)
+	if err != nil {
+		return "", ErrStoreInput
+	}
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback()
+	var locked string
+	err = tx.QueryRowContext(ctx, `SELECT d.store_id FROM store_domains d JOIN stores s ON d.store_id=s.id
+ WHERE d.domain=$1 AND d.store_id=$2 AND d.status='active' AND d.verified_at IS NOT NULL
+ AND s.owner_user_id::text=$3 AND s.owner_type='dropshipper' FOR UPDATE OF s,d`, d, store.ID, userID).Scan(&locked)
+	if errors.Is(err, sql.ErrNoRows) {
 		if err = tx.Rollback(); err != nil {
-			return err
+			return "", err
 		}
-		_, err = r.RequestDomain(ctx, userID, slug, d)
-		return err
+		fresh, e := r.RequestDomain(ctx, userID, slug, d)
+		if e != nil {
+			return "", e
+		}
+		return fresh.RequestID, nil
 	}
-	_, err = r.RequestStoreIdentityChange(ctx, userID, store.ID, kind, value)
-	return err
+	if err != nil {
+		return "", err
+	}
+	var requestID, priorStatus, priorOwner string
+	err = tx.QueryRowContext(ctx, `SELECT id,status,requested_by FROM pending_approvals
+ WHERE target_id=$1 AND entity_type='custom_domain' AND requested_data->>'value'=$2
+ ORDER BY created_at DESC,id DESC LIMIT 1`, locked, d).Scan(&requestID, &priorStatus, &priorOwner)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return "", err
+	}
+	if priorStatus == "pending" && priorOwner == userID {
+		return requestID, tx.Commit()
+	}
+	requestID = "req-" + uuid.NewString()
+	_, err = tx.ExecContext(ctx, `INSERT INTO pending_approvals(id,entity_type,target_id,title,requested_data,requested_by,status)
+ VALUES($1,'custom_domain',$2,$3,jsonb_build_object('value',$4::text,'storeId',$2::varchar),$5,'pending')`,
+		requestID, locked, "بازبینی دامنه "+d, d, userID)
+	if err != nil {
+		return "", err
+	}
+	if err = notifyApprovalReviewersTx(ctx, tx, requestID); err != nil {
+		return "", err
+	}
+	if err = tx.Commit(); err != nil {
+		return "", err
+	}
+	customdomain.DefaultAllowCache.Invalidate(d)
+	return requestID, nil
 }
 
 var validStoreChangeSlug = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)

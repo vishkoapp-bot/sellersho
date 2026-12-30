@@ -52,6 +52,8 @@ func (r *AdminRepository) ActivateApprovedDomain(ctx context.Context, id, edge s
 }
 
 type StoreDomain struct {
+	RequestID  string     `json:"requestId,omitempty"`
+	Reason     string     `json:"rejectionReason,omitempty"`
 	Domain     string     `json:"domain"`
 	StoreID    string     `json:"storeId"`
 	Token      string     `json:"verificationToken,omitempty"`
@@ -63,9 +65,9 @@ type StoreDomain struct {
 
 func (r *StoreRepository) GetOwnedDomains(ctx context.Context, userID string) ([]StoreDomain, error) {
 	rows, e := r.db.QueryContext(ctx, `SELECT d.domain,d.store_id,d.verification_token,d.status,d.verified_at,
-  COALESCE(a.status='approved',false),COALESCE(a.status='rejected',false)
+  COALESCE(a.status='approved',false),COALESCE(a.status='rejected',false),COALESCE(a.id,''),COALESCE(a.rejection_reason,'')
   FROM store_domains d JOIN stores s ON s.id=d.store_id
-  LEFT JOIN LATERAL (SELECT status FROM pending_approvals p WHERE p.target_id=d.store_id
+  LEFT JOIN LATERAL (SELECT id,status,rejection_reason FROM pending_approvals p WHERE p.target_id=d.store_id AND p.requested_by=s.owner_user_id::text
    AND p.entity_type='custom_domain' AND p.requested_data->>'value'=d.domain
    ORDER BY p.created_at DESC,p.id DESC LIMIT 1) a ON TRUE
   WHERE s.owner_user_id=$1 AND s.owner_type='dropshipper' ORDER BY d.verified_at DESC NULLS LAST,d.created_at DESC`, userID)
@@ -76,7 +78,7 @@ func (r *StoreRepository) GetOwnedDomains(ctx context.Context, userID string) ([
 	out := []StoreDomain{}
 	for rows.Next() {
 		var d StoreDomain
-		if e = rows.Scan(&d.Domain, &d.StoreID, &d.Token, &d.Status, &d.VerifiedAt, &d.Approved, &d.Rejected); e != nil {
+		if e = rows.Scan(&d.Domain, &d.StoreID, &d.Token, &d.Status, &d.VerifiedAt, &d.Approved, &d.Rejected, &d.RequestID, &d.Reason); e != nil {
 			return nil, e
 		}
 		out = append(out, d)
@@ -115,6 +117,17 @@ func (r *StoreRepository) RequestDomain(ctx context.Context, userID, slug, raw s
 	if profile.Expired {
 		return nil, ErrPlanExpired
 	}
+	// Lost create response: return only this owner's still-pending registration.
+	var prior StoreDomain
+	e = tx.QueryRowContext(ctx, `SELECT d.domain,d.store_id,d.verification_token,d.status,a.id
+ FROM store_domains d JOIN LATERAL(SELECT id,status FROM pending_approvals p WHERE p.entity_type='custom_domain' AND p.target_id=d.store_id AND p.requested_by=$3 AND p.requested_data->>'value'=d.domain ORDER BY p.created_at DESC,p.id DESC LIMIT 1)a ON a.status='pending'
+ WHERE d.domain=$1 AND d.store_id=$2 AND d.status='pending_dns' FOR UPDATE OF d`, domain, id, userID).Scan(&prior.Domain, &prior.StoreID, &prior.Token, &prior.Status, &prior.RequestID)
+	if e == nil {
+		return &prior, tx.Commit()
+	}
+	if !errors.Is(e, sql.ErrNoRows) {
+		return nil, e
+	}
 	if profile.DomainCount >= profile.AllowedDomains {
 		return nil, ErrPlanDomains
 	}
@@ -128,6 +141,7 @@ func (r *StoreRepository) RequestDomain(ctx context.Context, userID, slug, raw s
 	}
 	data, _ := json.Marshal(map[string]string{"value": domain, "storeId": id})
 	requestID := "req-" + uuid.NewString()
+	d.RequestID = requestID
 	if _, e = tx.ExecContext(ctx, `INSERT INTO pending_approvals(id,entity_type,target_id,title,requested_data,requested_by,status) VALUES($1,'custom_domain',$2,$3,$4,$5,'pending')`, requestID, id, "اتصال دامنه: "+domain, string(data), userID); e != nil {
 		return nil, e
 	}

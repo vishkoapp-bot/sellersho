@@ -131,7 +131,7 @@ export const SellerDomainsPanel: React.FC<{
     void run(async () => {
       const response = await apiRequest<Domain>('/seller/domains', { method: 'POST', auth: true, body: JSON.stringify({ slug, domain: name.trim() }) });
       const [domain] = normalizeDomainRows([response]);
-      if (domain?.storeId !== storeId || !domain.verificationToken) throw new Error('پاسخ ثبت دامنه کامل نیست. فهرست دامنه‌ها را بررسی کن.');
+      if (domain?.storeId !== storeId || !domain.verificationToken || !domain.requestId || domain.status !== 'pending_dns' || domain.approved || domain.rejected) throw new Error('پاسخ ثبت دامنه کامل نیست. فهرست دامنه‌ها را بررسی کن.');
       setDomains(previous => [domain, ...previous.filter(row => row.domain !== domain.domain)]);
       setName('');
     }, 'درخواست دامنه ثبت شد.');
@@ -200,9 +200,10 @@ export const SellerDomainsPanel: React.FC<{
                 {domain.status === 'disabled' ? 'غیرفعال' : domain.rejected ? 'رد شده' : domain.status === 'active' && domain.approved ? 'متصل' : domain.approved ? 'منتظر تأیید DNS' : 'منتظر تأیید مدیر'}
               </span>
             </div>
+            {domain.requestId && domain.status !== 'disabled' && <p className="text-sm">شناسهٔ درخواست <bdi className="break-all">{domain.requestId}</bdi></p>}
             {domain.status !== 'disabled' && (
               <>
-                {domain.rejected ? <p>برای بررسی علت با پشتیبانی تماس بگیر. برای ثبت درخواست جدید، ابتدا دامنهٔ ردشده را غیرفعال کن.</p> :
+                {domain.rejected ? <p>{domain.rejectionReason || 'برای بررسی علت با پشتیبانی تماس بگیر.'} برای ثبت درخواست جدید، ابتدا دامنهٔ ردشده را غیرفعال کن.</p> :
                   domain.status === 'active' && domain.approved ? <p>{domain.domain === selectedDomain ? 'نشانی اصلی برای اشتراک‌گذاری و کد QR' : 'دامنهٔ جایگزین فروشگاه'}</p> :
                   <div className="space-y-2 text-sm leading-6">
                     <p>برای تأیید مالکیت، این رکورد TXT را در پنل دامنه اضافه کن.</p>

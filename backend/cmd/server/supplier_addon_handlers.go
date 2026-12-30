@@ -138,7 +138,7 @@ func (h *SupplierHandlers) HandleUpdateSupplierAddon(w http.ResponseWriter, r *h
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]interface{}{"id": addonID, "staged": true})
+		json.NewEncoder(w).Encode(map[string]interface{}{"id": addonID, "requestId": a.RequestID, "status": "pending", "staged": true})
 		return
 	}
 	if err := h.supplierRepo.UpdateSupplierAddonInPlace(r.Context(), supplierID, a); err != nil {
@@ -150,7 +150,7 @@ func (h *SupplierHandlers) HandleUpdateSupplierAddon(w http.ResponseWriter, r *h
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]interface{}{"id": addonID, "staged": false})
+	json.NewEncoder(w).Encode(map[string]interface{}{"id": addonID, "requestId": a.RequestID, "status": "pending", "staged": false})
 }
 
 func (h *SupplierHandlers) HandleSetSupplierAddonActive(w http.ResponseWriter, r *http.Request, addonID string) {

@@ -32,6 +32,7 @@ import (
 
 	"github.com/drup/platform/internal/auth"
 	"github.com/drup/platform/internal/repository"
+	"github.com/drup/platform/internal/tapin"
 	_ "github.com/lib/pq"
 )
 
@@ -665,7 +666,19 @@ func TestSupplierSuspensionOrderGate(t *testing.T) {
 	}
 	seedShippingInventoryFixtureLot(t, db, "prod-a1", "sup-a", "wh-suspension", "", 10)
 	seedShippingInventoryFixtureLot(t, db, "prod-b1", "sup-b", "wh-suspension", "", 10)
-	supRepo := repository.NewSupplierRepository(db)
+	newTapinMock(t)
+	cipher, err := tapin.NewTokenCipher("suspension-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	configureCentralPickup(t, db, cipher)
+	if _, err := db.Exec(`UPDATE products SET length_mm=100,width_mm=100,height_mm=100,weight_grams=500;
+ DELETE FROM tapin_geo_snapshots WHERE kind='tree';
+ INSERT INTO tapin_geo_snapshots(kind,payload) VALUES('tree','[{"code":1,"title":"تهران","cities":[{"code":1,"title":"تهران"}]},{"code":26,"title":"قم","cities":[{"code":170,"title":"قم"}]}]');
+ INSERT INTO tapin_boxes(id,title,length_cm,width_cm,height_cm,sort) VALUES('4','test',30,20,20,0) ON CONFLICT(id) DO NOTHING`); err != nil {
+		t.Fatal(err)
+	}
+	supRepo := repository.NewSupplierRepository(db).WithTapinCipher(cipher)
 	catRepo := repository.NewCatalogRepository(db)
 	storeRepo := repository.NewStoreRepository(db)
 	orderRepo := repository.NewOrderRepository(db)

@@ -95,7 +95,11 @@ func TestGranularFullPublication(t *testing.T) {
 	result := httptest.NewRecorder()
 	supplierHandlers := NewSupplierHandlers(repo, supplierJWT, false)
 	RequireSupplierAccess(supplierJWT, repo)(func(w http.ResponseWriter, r *http.Request) { supplierHandlers.HandleResubmitCatalogReview(w, r, id) })(result, resubmit)
-	if result.Code != 200 {
+	var receipt struct {
+		ID, Status string
+		Ok         bool
+	}
+	if result.Code != 200 || json.Unmarshal(result.Body.Bytes(), &receipt) != nil || !receipt.Ok || receipt.ID != id || receipt.Status != "pending" {
 		t.Fatal("supplier HTTP correction failed", result.Code, result.Body.String())
 	}
 	feedback := httptest.NewRequest("GET", "/api/v1/supplier/catalog/review/"+id, nil)

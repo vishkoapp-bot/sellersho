@@ -166,6 +166,10 @@ func TestQual01CustomerWithdrawalReviewAtomicity(t *testing.T) {
 		if journal(t) != ledger {
 			t.Fatal("review changed the ledger")
 		}
+		var notices int
+		if err := db.QueryRow(`SELECT count(*) FROM notification_outbox n JOIN customer_withdrawal_requests w ON w.customer_id=n.recipient_user_id WHERE w.id=$1 AND n.payload->>'request_id'=w.id AND n.payload->>'panel'='customer' AND n.payload->>'status'=w.status`, id).Scan(&notices); err != nil || notices != 1 {
+			t.Fatal("decision notice", notices, err)
+		}
 	})
 
 	t.Run("wallet write failure rolls back review", func(t *testing.T) {

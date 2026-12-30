@@ -220,10 +220,23 @@ func TestTeam04HTTPListAndDetail(t *testing.T) {
 	}
 	var detail map[string]json.RawMessage
 	_ = json.Unmarshal(rec.Body.Bytes(), &detail)
-	if len(detail) != 25 {
-		t.Fatalf("detail keys = %d, want 20 live + 5 extensions", len(detail))
+	// Check the actual anonymous contract, including the product schema
+	// version. A new field must not silently replace an existing key.
+	expected := []string{"brand", "category", "description", "discountEligible", "discountPercent", "id", "image",
+		"isActive", "isOriginal", "nicheIds", "originalPrice", "platformFeeF", "price", "priceMin", "priceMax",
+		"productType", "schemaVersion", "slug", "spnNumber", "stock", "storeCount", "supplierWarranty", "title",
+		"variantPrices", "variants", "warehouse"}
+	if len(detail) != len(expected) {
+		t.Fatalf("detail keys = %d, want %d", len(detail), len(expected))
 	}
-	// P1(a): zero-variant legacy product => range = product price.
+	for _, key := range expected {
+		if _, ok := detail[key]; !ok {
+			t.Fatalf("missing detail field %q", key)
+		}
+	}
+	if string(detail["platformFeeF"]) != "0" {
+		t.Fatal("public detail exposed platform fee")
+	}
 	var dMin, dMax int64
 	_ = json.Unmarshal(detail["priceMin"], &dMin)
 	_ = json.Unmarshal(detail["priceMax"], &dMax)

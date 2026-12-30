@@ -6,11 +6,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
+	"strconv"
+	"strings"
 	"time"
 
+	"github.com/drup/platform/internal/auth"
 	"github.com/drup/platform/internal/repository"
 )
 
@@ -22,6 +26,41 @@ func handleGetApprovals(w http.ResponseWriter, r *http.Request, ctx context.Cont
 		return
 	}
 
+	if r.URL.Query().Get("scope") == "center" {
+		claims, _ := r.Context().Value(userClaimsKey).(*auth.UserClaims)
+		if !canPublishProduct(r) || claims.HasCapability("warehouse_staff") || repository.WarehouseStaffID(ctx) != "" {
+			http.Error(w, "Forbidden", http.StatusForbidden)
+			return
+		}
+		q := r.URL.Query()
+		f := repository.RequestFilter{Kind: q.Get("kind"), Role: q.Get("role"), State: q.Get("status"), Search: strings.TrimSpace(q.Get("q"))}
+		if f.State == "" {
+			f.State = "waiting"
+		}
+		offset, err := strconv.ParseInt("0"+q.Get("offset"), 10, 32)
+		if err != nil || len(f.Search) > 1024 {
+			http.Error(w, "فیلتر نامعتبر است", 400)
+			return
+		}
+		f.Offset = int(offset)
+		for key, dest := range map[string]**time.Time{"from": &f.From, "until": &f.Until} {
+			if v := q.Get(key); v != "" {
+				t, err := time.Parse(time.RFC3339, v)
+				if err != nil {
+					http.Error(w, "تاریخ نامعتبر است", 400)
+					return
+				}
+				*dest = &t
+			}
+		}
+		result, err := adminRepo.RequestCenter(ctx, f)
+		if err != nil {
+			writeInternalError(w, err)
+			return
+		}
+		w.Write(result)
+		return
+	}
 	status := r.URL.Query().Get("status")
 	list, err := adminRepo.GetPendingApprovals(ctx, status)
 	if err != nil {
@@ -61,17 +100,23 @@ func handleCreateApproval(w http.ResponseWriter, r *http.Request, ctx context.Co
 		http.Error(w, "Forbidden", http.StatusForbidden)
 		return
 	}
-	if req.ID == "" {
-		req.ID = fmt.Sprintf("APP-%d", time.Now().UnixMilli()%100000)
-	}
-
-	if err := adminRepo.CreatePendingApproval(ctx, req); err != nil {
-		writeInternalError(w, err)
+	switch req.EntityType {
+	case "store_name", "store_slug", "custom_domain":
+		value, _ := req.RequestedData["value"].(string)
+		if strings.TrimSpace(value) == "" || req.TargetID == "" || req.RequestedBy == "" {
+			http.Error(w, "اطلاعات درخواست کامل نیست.", 400)
+			return
+		}
+	default:
+		http.Error(w, "درخواست از مسیر مربوط به همان بخش ثبت شود.", 400)
 		return
 	}
-
-	w.WriteHeader(http.StatusCreated)
-	json.NewEncoder(w).Encode(req)
+	stored, err := adminRepo.CreatePendingApproval(ctx, req)
+	if err != nil {
+		sellerError(w, err)
+		return
+	}
+	t01WriteJSON(w, http.StatusCreated, stored)
 }
 
 func handleReviewApproval(w http.ResponseWriter, r *http.Request, ctx context.Context, id string, adminRepo *repository.AdminRepository, supplierRepo *repository.SupplierRepository, handlers ...*SupplierHandlers) {
@@ -314,8 +359,18 @@ func handleReviewStore(w http.ResponseWriter, r *http.Request, ctx context.Conte
 	var req struct {
 		Reason string `json:"reason"`
 	}
-	_ = json.NewDecoder(r.Body).Decode(&req)
-	if err := adminRepo.ReviewStore(ctx, storeID, status, req.Reason); err != nil {
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
+		http.Error(w, "درخواست معتبر نیست.", 400)
+		return
+	}
+	if status == "active" {
+		req.Reason = ""
+	}
+	if err := adminRepo.ReviewStore(ctx, storeID, status, strings.TrimSpace(req.Reason)); err != nil {
+		if errors.Is(err, repository.ErrApprovalNotPending) {
+			t01WriteJSON(w, 409, map[string]string{"error": "فروشگاه در انتظار بررسی نیست."})
+			return
+		}
 		writeInternalError(w, err)
 		return
 	}

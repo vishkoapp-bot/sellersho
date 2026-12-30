@@ -86,8 +86,8 @@ func TestGranularReviewDatabaseLifecycle(t *testing.T) {
 	if e = r.SaveFieldReview(ctx, "review-test", "admin", []FieldDecision{{Key: "/categorySlug", Decision: "rejected", Reason: "correct category", ValueHash: ReviewValueHash("digital")}}); e != nil {
 		t.Fatal(e)
 	}
-	if e = r.ResubmitGranularReview(ctx, "owner", "review-test", map[string]interface{}{"/categorySlug": "fashion"}); e != nil {
-		t.Fatal(e)
+	if e = r.ResubmitGranularReview(ctx, "owner", "review-test", map[string]interface{}{"/categorySlug": "fashion"}); e != ErrOutstandingCorrections {
+		t.Fatalf("incomplete correction was not rolled back: %v", e)
 	}
 	var status string
 	if err := db.QueryRow(`SELECT status FROM pending_approvals WHERE id='review-test'`).Scan(&status); err != nil || status != "rejected" {
@@ -99,7 +99,7 @@ func TestGranularReviewDatabaseLifecycle(t *testing.T) {
 	if titleDecision != "approved" || stockDecision != "rejected" {
 		t.Fatal("unrelated decisions were reset", titleDecision, stockDecision)
 	}
-	if e = r.ResubmitGranularReview(ctx, "owner", "review-test", map[string]interface{}{"/variants/0/stock": float64(7)}); e != nil {
+	if e = r.ResubmitGranularReview(ctx, "owner", "review-test", map[string]interface{}{"/categorySlug": "fashion", "/variants/0/stock": float64(7)}); e != nil {
 		t.Fatal(e)
 	}
 	if err := db.QueryRow(`SELECT status FROM pending_approvals WHERE id='review-test'`).Scan(&status); err != nil || status != "pending" {

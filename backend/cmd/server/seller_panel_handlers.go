@@ -433,7 +433,16 @@ func handleSellerStore(w http.ResponseWriter, r *http.Request, repo *repository.
 			}{store, change})
 			return
 		}
-		err = repo.RequestStoreChange(r.Context(), claims.UserID, slug, payload.Kind, payload.Value)
+		requestID, err := repo.RequestStoreChangeReceipt(r.Context(), claims.UserID, slug, payload.Kind, payload.Value)
+		if err != nil {
+			sellerError(w, err)
+			return
+		}
+		t01WriteJSON(w, http.StatusOK, struct {
+			*domain.Store
+			RequestID string `json:"requestId"`
+		}{store, requestID})
+		return
 	default:
 		http.NotFound(w, r)
 		return

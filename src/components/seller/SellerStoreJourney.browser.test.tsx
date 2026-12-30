@@ -28,7 +28,7 @@ let failSlugRequest = false;
 let domainRegistered = false;
 let activeDomain = false;
 let failDomainList = false;
-const domain = { domain: 'shop.example.com', storeId, status: 'pending_dns', approved: false, verificationToken: 'fixture-verification-token' };
+const domain = { requestId: 'req-test', domain: 'shop.example.com', storeId, status: 'pending_dns', approved: false, verificationToken: 'fixture-verification-token' };
 
 const server = createServer(async (req, res) => {
   const url = new URL(req.url ?? '/', 'http://localhost');

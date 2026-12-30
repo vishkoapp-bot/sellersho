@@ -62,8 +62,10 @@ export const supportApi = {
     for (const [key, value] of Object.entries(input)) if (value) params.set(key, value);
     return apiRequest<SupportReference>(`/${role}/tickets/context?${params}`, { auth: true, signal });
   },
-  create(role: SupportRole, input: SupportReferenceInput & { subject: string; message: string }, requestKey: string) {
-    return apiRequest<{ id: string }>(`/${role}/tickets`, { auth: true, method: 'POST', headers: { 'Idempotency-Key': requestKey }, body: JSON.stringify(input) });
+  async create(role: SupportRole, input: SupportReferenceInput & { subject: string; message: string }, requestKey: string) {
+    const receipt = await apiRequest<{ id: string }>(`/${role}/tickets`, { auth: true, method: 'POST', headers: { 'Idempotency-Key': requestKey }, body: JSON.stringify(input) });
+    if (typeof receipt?.id !== 'string' || !receipt.id.trim()) throw new Error('ثبت تیکت تأیید نشد. با همین متن دوباره تلاش کنید.');
+    return receipt;
   },
   list(role: SupportRole, cursor = '', signal?: AbortSignal) {
     const query = new URLSearchParams({ limit: '25' });
@@ -82,10 +84,16 @@ export const supportApi = {
     if (cursor) query.set('cursor', cursor);
     return apiRequest<{ messages: StaffSupportMessage[]; status: SupportStatus } & StaffSupportPage>(`${staffTicketPath(id)}?${query}`, { auth: true, signal, cache: 'no-store' });
   },
-  staffReply(id: string, body: string, isInternal: boolean) {
-    return apiRequest<{ status: SupportStatus; message?: StaffSupportMessage }>(`${staffTicketPath(id)}/reply`, { auth: true, method: 'POST', body: JSON.stringify({ body, isInternal }) });
+  async staffReply(id: string, body: string, isInternal: boolean, key: string) {
+    const result = await apiRequest<{ success: boolean; ticketId: string; status: SupportStatus; message: StaffSupportMessage }>(`${staffTicketPath(id)}/reply`, { auth: true, method: 'POST', headers: { 'Idempotency-Key':key }, body: JSON.stringify({ body, isInternal }) });
+    if (result?.success !== true || result.ticketId !== id || !result.message?.id || !result.status || result.message.isInternal !== isInternal) {
+      throw new Error('ثبت پاسخ تأیید نشد. گفت‌وگو را دوباره بررسی کنید.');
+    }
+    return result;
   },
-  staffSetStatus(id: string, status: SupportStatus) {
-    return apiRequest<{ status: SupportStatus; updatedAt?: string }>(staffTicketPath(id), { auth: true, method: 'PATCH', body: JSON.stringify({ status }) });
+  async staffSetStatus(id: string, status: SupportStatus) {
+    const result = await apiRequest<{ status: SupportStatus; updatedAt?: string; ticketId: string }>(staffTicketPath(id), { auth: true, method: 'PATCH', body: JSON.stringify({ status }) });
+    if (result?.ticketId !== id || result.status !== status || !result.updatedAt) throw new Error('تغییر وضعیت تیکت تأیید نشد.');
+    return result;
   },
 };

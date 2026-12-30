@@ -671,11 +671,12 @@ func (r *FinanceRepository) RequestOwnedStorePayout(ctx context.Context, ownerUs
 	if err := command.recordTx(ctx, tx, item); err != nil {
 		return nil, err
 	}
+	if err := notifyPayoutRequested(ctx, tx, item.ID, item.Amount, storeID); err != nil {
+		return nil, err
+	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
-	// P1-6 (best-effort): payout requested - admins.
-	notifyPayoutRequested(ctx, r.db, item.ID, "تسویه فروشگاه", item.Amount, storeID)
 	return &item, nil
 }
 
@@ -1165,29 +1166,11 @@ func (r *FinanceRepository) ReviewSettlement(ctx context.Context, id, status, re
 		return fmt.Errorf("settlement was not pending")
 	}
 
-	// P0-10 (best-effort, after the commit below): payout reviewed -
-	// store/supplier owner (approved/rejected + reason).
-	reviewedStatus, reviewedReason := status, reason
-	reviewedAmount := amount
-	reviewedStore, reviewedSupplier := payoutStoreID.String, payoutSupplierID.String
-
-	// D32: "approved" is ONLY a manual-transfer marker. No ledger
-	// entry is written here — money has not moved yet. The ledger debit
-	// is recorded by ConfirmManualTransfer when the transfer is
-	// confirmed (status = transfer_confirmed). The old code wrote the
-	// debit at approval with a non-unique PAY-LED-<millis%100000> id;
-	// both defects are removed by this change. Note: amount/recName/
-	// recType are still read (and validated) above so that a review of
-	// a missing row fails closed; a missing row fails closed.
-	_ = amount
-	_ = recName
-	_ = recType
-
-	if err := tx.Commit(); err != nil {
+	// Manual transfer is a separate step. No ledger entry belongs here.
+	if err := notifyPayoutReviewed(ctx, tx, id, status, reason, amount, payoutStoreID.String, payoutSupplierID.String); err != nil {
 		return err
 	}
-	notifyPayoutReviewed(ctx, r.db, id, reviewedStatus, reviewedReason, reviewedAmount, reviewedStore, reviewedSupplier)
-	return nil
+	return tx.Commit()
 }
 
 // ConfirmManualTransfer records a real manual bank transfer (D32, live

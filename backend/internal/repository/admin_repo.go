@@ -96,42 +96,33 @@ func (r *AdminRepository) GetPendingApprovals(ctx context.Context, status string
 	return list, rows.Err()
 }
 
-// CreatePendingApproval inserts a new item into the approval inbox
-func (r *AdminRepository) CreatePendingApproval(ctx context.Context, item PendingApproval) error {
-	rawData, err := json.Marshal(item.RequestedData)
+// Administrative submissions follow the same ownership, quota, validation,
+// notification and replay rules as the seller routes. Never echo client
+// supplied IDs, previous values, titles, timestamps or review metadata.
+func (r *AdminRepository) CreatePendingApproval(ctx context.Context, item PendingApproval) (PendingApproval, error) {
+	var result PendingApproval
+	value, _ := item.RequestedData["value"].(string)
+	var slug string
+	err := r.db.QueryRowContext(ctx, `SELECT slug FROM stores WHERE id=$1 AND owner_user_id::text=$2 AND owner_type='dropshipper'`, item.TargetID, item.RequestedBy).Scan(&slug)
+	if errors.Is(err, sql.ErrNoRows) {
+		return result, ErrStoreForbidden
+	}
 	if err != nil {
-		return fmt.Errorf("failed to marshal requested_data: %w", err)
+		return result, err
 	}
-
-	query := `
-		INSERT INTO pending_approvals (id, entity_type, target_id, title, requested_data, requested_by, status, created_at)
-		VALUES ($1, $2, $3, $4, $5, $6, 'pending', NOW())
-	`
-	tx, err := r.db.BeginTx(ctx, nil)
+	id, err := NewStoreRepository(r.db).RequestStoreChangeReceipt(ctx, item.RequestedBy, slug, item.EntityType, value)
 	if err != nil {
-		return err
+		return result, err
 	}
-	defer tx.Rollback()
-	_, err = tx.ExecContext(ctx, query, item.ID, item.EntityType, item.TargetID, item.Title, rawData, item.RequestedBy)
+	var raw []byte
+	err = r.db.QueryRowContext(ctx, `SELECT id,entity_type,target_id,title,requested_data,requested_by,status,created_at,reviewed_at,rejection_reason
+ FROM pending_approvals WHERE id=$1 AND target_id=$2 AND requested_by=$3 AND entity_type=$4`, id, item.TargetID, item.RequestedBy, item.EntityType).
+		Scan(&result.ID, &result.EntityType, &result.TargetID, &result.Title, &raw, &result.RequestedBy, &result.Status, &result.CreatedAt, &result.ReviewedAt, &result.RejectionReason)
 	if err != nil {
-		return err
+		return result, err
 	}
-	if err = notifyApprovalReviewersTx(ctx, tx, item.ID); err != nil {
-		return err
-	}
-	if err = tx.Commit(); err != nil {
-		return err
-	}
-	// EDGE-01 step 4: a new pending custom_domain row becomes the
-	// latest approval for the store, so the allow decision can flip
-	// approved -> denied until it is reviewed. Other entity types
-	// never affect the allow check.
-	if item.EntityType == "custom_domain" {
-		if v, ok := item.RequestedData["value"].(string); ok && v != "" {
-			customdomain.DefaultAllowCache.Invalidate(v)
-		}
-	}
-	return nil
+	err = json.Unmarshal(raw, &result.RequestedData)
+	return result, err
 }
 
 // GetPendingApprovalEntityType returns the entity_type of one
@@ -190,11 +181,27 @@ func (r *AdminRepository) ReviewPendingApproval(ctx context.Context, id, status,
 			return err
 		}
 	case "custom_domain":
+		if currentStatus == status {
+			return ErrApprovalNotPending
+		}
 		var requested struct {
 			Value string `json:"value"`
 		}
-		if json.Unmarshal(raw, &requested) == nil {
-			domain = requested.Value
+		if json.Unmarshal(raw, &requested) != nil || requested.Value == "" {
+			return ErrApprovalTargetChanged
+		}
+		domain = requested.Value
+		var latest string
+		if err = tx.QueryRowContext(ctx, `SELECT p.id FROM pending_approvals p JOIN stores s ON s.id=p.target_id
+ WHERE p.target_id=$1 AND p.entity_type='custom_domain' AND p.requested_data->>'value'=$2
+ AND s.owner_user_id::text=$3 ORDER BY p.created_at DESC,p.id DESC LIMIT 1`, targetID, domain, requester).Scan(&latest); err != nil {
+			return err
+		}
+		if latest != id {
+			return ErrApprovalTargetChanged
+		}
+		if status == "approved" {
+			reason = ""
 		}
 	default:
 		// Never represent a generic status flip as a published change.
@@ -209,6 +216,11 @@ func (r *AdminRepository) ReviewPendingApproval(ctx context.Context, id, status,
 		return err
 	}
 	storeDecision := entity == "store_name" || entity == "store_slug" || entity == "custom_domain"
+	if entity == "warranty_property" || entity == "product_addon" {
+		if err = NotifyCenterDecision(ctx, tx, entity, id, status, reason); err != nil {
+			return err
+		}
+	}
 	if storeDecision && currentStatus != status {
 		if err = notifyStoreDecisionTx(ctx, tx, id, entity, targetID, requester, title, status, reason); err != nil {
 			return err
@@ -221,9 +233,6 @@ func (r *AdminRepository) ReviewPendingApproval(ctx context.Context, id, status,
 	// commit so subsequent requests pick up the new allow decision.
 	if domain != "" {
 		customdomain.DefaultAllowCache.Invalidate(domain)
-	}
-	if entity != BrandRequestKind && !storeDecision && status == "rejected" && currentStatus != "rejected" {
-		notifyApprovalRejected(ctx, r.db, id, entity, title, requester, reason)
 	}
 	return nil
 }
@@ -445,12 +454,36 @@ func (r *AdminRepository) GetPendingStores(ctx context.Context) ([]AdminStore, e
 }
 
 func (r *AdminRepository) ReviewStore(ctx context.Context, storeID, status, rejectionReason string) error {
-	_, err := r.db.ExecContext(ctx, `
-		UPDATE stores
-		SET status = $1, rejection_reason = NULLIF($2, ''), updated_at = NOW()
-		WHERE id = $3
-	`, status, rejectionReason, storeID)
-	return err
+	if status != "active" && status != "rejected" {
+		return ErrInvalidApprovalDecision
+	}
+	if status == "active" {
+		rejectionReason = ""
+	}
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var owner string
+	err = tx.QueryRowContext(ctx, `UPDATE stores SET status=$1,rejection_reason=NULLIF($2,''),updated_at=NOW()
+ WHERE id=$3 AND status='pending' RETURNING COALESCE(owner_user_id::text,'')`, status, rejectionReason, storeID).Scan(&owner)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrApprovalNotPending
+	}
+	if err != nil {
+		return err
+	}
+	if owner != "" {
+		body := "فروشگاه تأیید شد."
+		if status == "rejected" {
+			body = "درخواست فروشگاه رد شد. " + rejectionReason
+		}
+		if err = approvalNoticeTx(ctx, tx, owner, NotifKindRequestReviewed, "پذیرش فروشگاه", body, map[string]any{"panel": "seller", "entity_type": "store", "store_id": storeID, "request_id": storeID, "status": status}); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 func (r *AdminRepository) LockStoreMargin(ctx context.Context, storeID string, lockedMargin float64) error {

@@ -278,6 +278,7 @@ export interface SupplierProfileFull {
 }
 
 export interface SupplierAddonDto {
+  requestId?: string;
   id: string;
   title: string;
   description: string;
@@ -368,9 +369,18 @@ export interface SupplierDetails {
 }
 
 export const pendingAmendmentMessage = 'درخواست ویرایش برای سوپرادمین ارسال شد. تغییر پس از تأیید منتشر می‌شود.';
+export function pendingReceipt(value: unknown, expectedId?: string) {
+  const row = value as { id?: unknown; status?: unknown; ok?: unknown; success?: unknown } | null;
+  if (typeof row?.id !== 'string' || !row.id.trim() || row.status !== 'pending' || row.ok === false || row.success === false
+    || (expectedId !== undefined && row.id !== expectedId)) {
+    throw new Error('ثبت درخواست تأیید نشد. فهرست درخواست‌ها را بررسی کنید و دوباره تلاش کنید.');
+  }
+  return { id: row.id, status: 'pending' as const };
+}
+
 export function isAmendment(value: unknown): value is { amendmentId: string; status: 'pending' } {
   return !!value && typeof value === 'object' && 'amendmentId' in value && typeof value.amendmentId === 'string'
-    && !!value.amendmentId && 'status' in value && value.status === 'pending';
+    && !!value.amendmentId.trim() && 'status' in value && value.status === 'pending';
 }
 
 // The inventory ledger requires a description for every adjustment, including
@@ -522,7 +532,7 @@ export const supplierApi = {
     return data;
   },
   getCatalogReview: (proposalId: string) => apiRequest<any>(`/supplier/catalog/review/${encodeURIComponent(proposalId)}`, { method: 'GET', auth: true }),
-  resubmitCatalogReview: (proposalId: string, data: Record<string, unknown>) => apiRequest(`/supplier/catalog/review/${encodeURIComponent(proposalId)}/resubmit`, { method: 'POST', auth: true, body: JSON.stringify({ data }) }),
+  resubmitCatalogReview: async (proposalId: string, data: Record<string, unknown>) => pendingReceipt(await apiRequest(`/supplier/catalog/review/${encodeURIComponent(proposalId)}/resubmit`, { method: 'POST', auth: true, body: JSON.stringify({ data }) }), proposalId),
   createShipment: async (payload: { creation_key: string; warehouse_id: string; source?: {source_kind: string; supplier_warehouse_id?: string; external_reference?: string; reason?: string}; items: { variant_id: string; expected_qty: number }[] }): Promise<any> => {
     if (!payload.creation_key?.trim() || payload.creation_key.length > 128) throw new Error('Shipment creation key is required');
     const data = await apiRequest<any>('/supplier/shipments', { method: 'POST', auth: true, body: JSON.stringify(payload) });
@@ -580,12 +590,12 @@ export const supplierApi = {
   getAddons: async (): Promise<SupplierAddonDto[]> => { const r = await apiRequest<any>('/supplier/addons', { method: 'GET', auth: true }); return r.addons || []; },
   createAddon: async (payload: Record<string, unknown>) => {
     const addon = await apiRequest<SupplierAddonDto>('/supplier/addons', { method: 'POST', auth: true, body: JSON.stringify(payload) });
-    if (!addon?.id || addon.approvalStatus !== 'pending') throw new Error('ثبت محصول مکمل تأیید نشد.');
+    if (!addon?.id || !addon.requestId?.trim() || addon.approvalStatus !== 'pending') throw new Error('ثبت محصول مکمل تأیید نشد.');
     return addon;
   },
   updateAddon: async (id: string, payload: Record<string, unknown>) => {
-    const result = await apiRequest<{ id: string; staged: boolean }>(`/supplier/addons/${encodeURIComponent(id)}`, { method: 'PUT', auth: true, body: JSON.stringify(payload) });
-    if (result?.id !== id || typeof result.staged !== 'boolean') throw new Error('ثبت ویرایش محصول مکمل تأیید نشد.');
+    const result = await apiRequest<{ id: string; staged: boolean; status: string; requestId:string }>(`/supplier/addons/${encodeURIComponent(id)}`, { method: 'PUT', auth: true, body: JSON.stringify(payload) });
+    if (result?.id !== id || !result.requestId?.trim() || result.status !== 'pending' || typeof result.staged !== 'boolean') throw new Error('ثبت ویرایش محصول مکمل تأیید نشد.');
     return result;
   },
   setAddonActive: async (id: string, isActive: boolean) => {
@@ -655,9 +665,11 @@ export const supplierApi = {
   // supplier_direct products of the caller; JSON drops undefined, so an
   // omitted productIds stays omitted on the wire.
   bulkAssignProductOrigin: (warehouseId: string, productIds?: string[]) => apiRequest<{ assigned: number; warehouseId: string }>('/supplier/products/origin/bulk', { method: 'POST', auth: true, body: JSON.stringify({ warehouseId, productIds }) }),
-  getMyExclusivityChallenges: async (): Promise<any[]> => { const data = await apiRequest<any>('/supplier/exclusivity-challenges', { method: 'GET', auth: true }); return Array.isArray(data) ? data : (data?.challenges ?? []); },
+  getMyExclusivityChallenges: async (): Promise<any[]> => { const data = await apiRequest<any>('/supplier/exclusivity-challenges', { method: 'GET', auth: true }); const rows = Array.isArray(data) ? data : data?.challenges;
+    if (!Array.isArray(rows)) throw new Error('دریافت درخواست‌های انحصار انجام نشد.');
+    return rows; },
   // FIX 52 — live challenge-create (Jl challenge box).
-  createExclusivityChallenge: (payload: Record<string, unknown>) => apiRequest<{ id: string; status: string }>('/supplier/exclusivity-challenges', { method: 'POST', auth: true, body: JSON.stringify(payload) }),
+  createExclusivityChallenge: async (payload: Record<string, unknown>) => pendingReceipt(await apiRequest('/supplier/exclusivity-challenges', { method: 'POST', auth: true, body: JSON.stringify(payload) })),
   createMyWarehouse: (input: SupplierWarehouseInput) => apiRequest<SupplierWarehouseOption>("/supplier/warehouses", { method: "POST", auth: true, body: JSON.stringify(input) }),
   updateMyWarehouse: (id: string, input: SupplierWarehouseInput) => apiRequest<SupplierWarehouseOption>(`/supplier/warehouses/${encodeURIComponent(id)}`, { method: "PUT", auth: true, body: JSON.stringify(input) }),
   getAnalytics: async (): Promise<any> => apiRequest<any>('/supplier/analytics', { method: 'GET', auth: true }),

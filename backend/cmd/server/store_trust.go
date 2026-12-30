@@ -226,6 +226,16 @@ func storeTrustHandler(db *sql.DB, role string) http.HandlerFunc {
 			writeInternalError(w, err)
 			return
 		}
+		switch input.Action {
+		case "submit":
+			err = repository.NotifyCenterReviewers(ctx, tx, "trust", id, "درخواست بررسی اینماد فروشگاه")
+		case "approve", "reject":
+			err = repository.NotifyCenterDecision(ctx, tx, "trust", id, s.Status, "")
+		}
+		if err != nil {
+			writeInternalError(w, err)
+			return
+		}
 		if err = tx.Commit(); err != nil {
 			writeInternalError(w, err)
 			return

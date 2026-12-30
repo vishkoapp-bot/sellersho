@@ -48,6 +48,17 @@ func (r *SupplierRepository) RequestBrand(ctx context.Context, supplier string, 
 	if err != nil {
 		return "", err
 	}
+	if err = lockPendingSubmission(ctx, tx, "brand", supplier); err != nil {
+		return "", err
+	}
+	var prior string
+	err = tx.QueryRowContext(ctx, `SELECT b.id FROM supplier_brand_requests b JOIN pending_approvals a ON a.id=b.id AND a.requested_by=b.supplier_id AND a.entity_type='brand_request' AND a.status='pending' WHERE b.supplier_id=$1 AND b.status='pending' AND a.requested_data=$2::jsonb AND b.document IS NOT DISTINCT FROM $3::bytea LIMIT 1`, supplier, raw, b.Document).Scan(&prior)
+	if err == nil {
+		return prior, tx.Commit()
+	}
+	if err != sql.ErrNoRows {
+		return "", err
+	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO pending_approvals(id,entity_type,target_id,title,requested_data,requested_by,status,created_at)
  VALUES($1,'brand_request',$1,$2,$3,$4,'pending',now())`, id, "ثبت برند "+b.Name, raw, supplier)
 	if err != nil {

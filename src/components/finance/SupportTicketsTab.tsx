@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { ArrowDown, ChevronDown, Headphones, LockKeyhole, RefreshCw, Search, Send } from 'lucide-react';
 import { ApiError } from '../../services/apiClient';
+import { newUuid } from '../../services/uuid';
 import { supportApi, type StaffSupportMessage, type StaffSupportTicket, type StaffTicketFilters, type SupportStatus } from '../../services/supportApi';
 import { toPersianDigits } from '../../utils/formatters';
 import { SupplierDialog, SupplierDialogHeading } from '../supplier/SupplierDialog';
@@ -25,8 +26,9 @@ export function SupportTicketsTab() {
   const [nextCursor, setNextCursor] = useState('');
   const [loading, setLoading] = useState<'first' | 'more' | null>('first');
   const [error, setError] = useState('');
-  const [draftFilters, setDraftFilters] = useState<StaffTicketFilters>({});
-  const [filters, setFilters] = useState<StaffTicketFilters>({});
+  const link = useRef(typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('ticket'));
+  const [draftFilters, setDraftFilters] = useState<StaffTicketFilters>(() => link.current ? { query: link.current } : {});
+  const [filters, setFilters] = useState<StaffTicketFilters>(draftFilters);
   const [active, setActive] = useState<StaffSupportTicket | null>(null);
   const listRequest = useRef<AbortController | null>(null);
   const hasFilters = Boolean(filters.query || filters.status);
@@ -44,6 +46,8 @@ export function SupportTicketsTab() {
     try {
       const page = await supportApi.staffList(filters, cursor, request.signal);
       if (request.signal.aborted) return;
+      const requested = link.current && page.tickets.find(item => item.id === link.current);
+      if (requested) { link.current = null; setActive(requested); }
       setTickets(previous => cursor ? [...previous, ...page.tickets] : page.tickets);
       setNextCursor(page.hasMore ? page.nextCursor ?? '' : '');
     } catch (cause) {
@@ -162,6 +166,7 @@ function StaffTicketDialog({ ticket, onClose, onUpdate }: {
   const [statusDraft, setStatusDraft] = useState<SupportStatus | ''>('');
   const [mode, setMode] = useState<'reply' | 'note'>('reply');
   const [draft, setDraft] = useState({ reply: '', note: '' });
+  const delivery = useRef<{key:string;body:string;internal:boolean;ticket:string} | null>(null);
   const requestRef = useRef<AbortController | null>(null);
   const submitting = useRef(false);
   const composer = useRef<HTMLTextAreaElement>(null);
@@ -209,7 +214,11 @@ function StaffTicketDialog({ ticket, onClose, onUpdate }: {
     if (submitting.current || loading || !body.trim()) return;
     start('reply');
     try {
-      const result = await supportApi.staffReply(ticket.id, body.trim(), internal);
+      if (!delivery.current || delivery.current.body !== body.trim() || delivery.current.internal !== internal || delivery.current.ticket !== ticket.id) {
+        delivery.current = {key:newUuid(), body:body.trim(), internal, ticket:ticket.id};
+      }
+      const result = await supportApi.staffReply(ticket.id, body.trim(), internal, delivery.current.key);
+      delivery.current = null;
       onUpdate(result.status, result.message?.createdAt);
       setDraft(previous => ({ ...previous, [mode]: '' }));
       setNotice({ action: 'reply', text: internal ? 'یادداشت داخلی ثبت شد.' : 'پاسخ برای درخواست‌دهنده ثبت شد.' });

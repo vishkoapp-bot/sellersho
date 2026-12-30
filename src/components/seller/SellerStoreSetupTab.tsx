@@ -247,9 +247,8 @@ export const SellerStoreSetupTab: React.FC<{ onSubscription?: () => void; refres
     const domain = newDomain.trim().toLowerCase();
     setIsSubmittingDomain(true);
     try {
-      if (!isMockMode() && currentStore.slug) {
-        await storeApi.requestStoreChange(currentStore.slug, { kind: 'custom_domain', value: domain });
-      }
+      // Only the sample panel uses this local dialog. Live registrations go through SellerDomainsPanel.
+      if (!isMockMode()) return;
       requestCustomDomain(currentStore.id, domain);
       success(`درخواست اتصال دامنه «${domain}» ثبت شد و در انتظار بررسی مدیر پلتفرم است.`);
       setNewDomain('');

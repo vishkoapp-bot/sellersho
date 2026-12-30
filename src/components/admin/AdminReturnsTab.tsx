@@ -26,7 +26,8 @@ const stages = new Map([
 
 const qcLabels = new Map([['pending', 'در انتظار بررسی'], ['ok', 'سالم'], ['defective', 'معیوب']]);
 const bearerLabels = new Map([['customer', 'مشتری'], ['supplier', 'تأمین‌کننده'], ['mixed', 'مشتری و تأمین‌کننده']]);
-const returnCode = (row: AdminReturnCase) => row.returnCode || row.id;
+type ReturnRef = Pick<AdminReturnCase,'id'|'returnCode'>;
+const returnCode = (row: ReturnRef) => row.returnCode || row.id;
 
 function ReturnStatus({ status }: { status: string }) {
   const stage = stages.get(status);
@@ -48,7 +49,7 @@ function DateValue({ value }: { value?: string }) {
   return Number.isNaN(date.getTime()) ? null : <time dateTime={value}>{dateFormatter.format(date)}</time>;
 }
 
-function ReturnDetails({ record, onDismiss, onChange }: { record: AdminReturnCase; onDismiss: () => void; onChange: (row: AdminReturnCase) => void }) {
+function ReturnDetails({ record, onDismiss, onChange }: { record: ReturnRef; onDismiss: () => void; onChange: (row: AdminReturnCase) => void }) {
   const id = useId();
   const [detail, setDetail] = useState<AdminReturnCase | null>(null);
   const [failure, setFailure] = useState(false);
@@ -179,7 +180,10 @@ function ReturnDetails({ record, onDismiss, onChange }: { record: AdminReturnCas
 
 export function AdminSupportReturnsTab() {
   const { items, loading, pending, error, retry, refresh, loadMore } = useCursorList(adminReturnsApi.getPage, 'خطا در دریافت مرجوعی‌ها');
-  const [selected, setSelected] = useState<AdminReturnCase | null>(null);
+  const [selected, setSelected] = useState<ReturnRef | null>(() => {
+    const id = new URLSearchParams(window.location.search).get('return');
+    return id ? {id} : null;
+  });
   const [changes, setChanges] = useState<Record<string, AdminReturnCase>>({});
 
   return (

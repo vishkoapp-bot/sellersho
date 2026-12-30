@@ -706,25 +706,11 @@ func NotifyFinanceAdjustment(ctx context.Context, db *sql.DB, targetKind, target
 		panelPayload(payload, targetKind), "finance_adjustment")
 }
 
-// notifyPayoutReviewed (P0-10): payout reviewed (approved/rejected +
-// reason) — store/supplier owner. The two ids are mutually exclusive
-// by construction (seller payouts set store_id with supplier_id NULL;
-// supplier payouts set supplier_id with store_id NULL —
-// supplier_repo.go RequestSettlement, finance_repo.go,
-// settlement_repo.go), so the old store-over-supplier preference
-// could never drop a recipient in practice; both are notified anyway
-// so a future creator that sets both cannot silently lose one.
-func notifyPayoutReviewed(ctx context.Context, db *sql.DB, payoutID, status, reason string, amount int64, storeID, supplierID string) {
-	var recipients []string
-	if storeID != "" {
-		recipients = append(recipients, storeOwnerID(ctx, db, storeID))
-	}
-	if supplierID != "" {
-		recipients = append(recipients, supplierOwnerID(ctx, db, supplierID))
-	}
-	if len(recipients) == 0 {
-		log.Printf("notify_skipped tag=payout_reviewed payout_id=%s reason=recipient_unresolved", payoutID)
-		return
+// The review and its panel notices are committed together. Approval only
+// marks a payout ready for transfer. It must never be described as paid.
+func notifyPayoutReviewed(ctx context.Context, tx *sql.Tx, payoutID, status, reason string, amount int64, storeID, supplierID string) error {
+	if status == "approved" {
+		reason = ""
 	}
 	verdict := "تایید شد"
 	if status == "rejected" {
@@ -737,7 +723,27 @@ func notifyPayoutReviewed(ctx context.Context, db *sql.DB, payoutID, status, rea
 	} else if status == "approved" {
 		body = fmt.Sprintf("درخواست تسویه شما به مبلغ %s تایید شد و برای واریز بانکی در نوبت قرار گرفت.", formatToman(amount))
 	}
-	notifyManyBestEffort(ctx, db, recipients, NotifKindPayoutReviewed, fmt.Sprintf("نتیجه بررسی تسویه (%s)", formatToman(amount)), body, payload, "payout_reviewed")
+	for _, dest := range []struct{ id, panel, query string }{
+		{storeID, "seller", `SELECT COALESCE(owner_user_id::text,'') FROM stores WHERE id=$1`},
+		{supplierID, "supplier", `SELECT COALESCE(owner_user_id::text,'') FROM suppliers WHERE id=$1`},
+	} {
+		if dest.id == "" {
+			continue
+		}
+		var owner string
+		if err := tx.QueryRowContext(ctx, dest.query, dest.id).Scan(&owner); err != nil {
+			return err
+		}
+		if owner == "" {
+			continue
+		}
+		payload["panel"] = dest.panel
+		payload["request_id"] = payoutID
+		if err := approvalNoticeTx(ctx, tx, owner, NotifKindPayoutReviewed, fmt.Sprintf("نتیجه بررسی تسویه (%s)", formatToman(amount)), body, payload); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // notifyPayoutTransferConfirmed (P0-10): transfer confirmed — store/
@@ -762,20 +768,10 @@ func notifyPayoutTransferConfirmed(ctx context.Context, db *sql.DB, payoutID, tr
 		payload, "payout_transfer_confirmed")
 }
 
-// notifyPayoutRequested (P1-6): new payout / early-withdrawal request —
-// the payout queue (admins + finance specialists who review payouts;
-// see FinanceQueueUserIDs).
-func notifyPayoutRequested(ctx context.Context, db *sql.DB, payoutID, kindLabel string, amount int64, storeID string) {
-	admins := FinanceQueueUserIDs(ctx, db)
-	if len(admins) == 0 {
-		log.Printf("notify_skipped tag=payout_requested payout_id=%s reason=no_admin_recipients", payoutID)
-		return
-	}
-	payload := map[string]interface{}{"payout_id": payoutID, "event": "payout_requested", "amount": amount, "store_id": storeID}
-	notifyManyBestEffort(ctx, db, admins, NotifKindPayoutRequested,
-		fmt.Sprintf("درخواست تسویه جدید (%s)", formatToman(amount)),
-		fmt.Sprintf("درخواست %s به مبلغ %s ثبت شد و در انتظار بررسی مالی است.", kindLabel, formatToman(amount)),
-		payload, "payout_requested")
+// The reviewer sees the original payout ID and no account details.
+func notifyPayoutRequested(ctx context.Context, tx *sql.Tx, payoutID string, amount int64, storeID string) error {
+	return notifyReviewers(ctx, tx, NotifKindPayoutRequested, fmt.Sprintf("درخواست تسویه جدید (%s)", formatToman(amount)),
+		map[string]any{"panel": "admin", "center_kind": "settlement", "center_id": payoutID, "payout_id": payoutID, "event": "payout_requested", "amount": amount, "store_id": storeID}, false)
 }
 
 // notifySettlementSkipped (P0-13): monthly settlement skipped for missing

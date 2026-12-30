@@ -21,7 +21,7 @@ window.fetch = async (input, init) => {
     supportFixture.listCalls.push(Object.fromEntries(url.searchParams));
     const search = url.searchParams.get('query');
     const status = url.searchParams.get('status');
-    const matches = tickets.filter(item => (!search || item.subject.includes(search) || item.relatedOrderNumber.includes(search)) && (!status || item.status === status));
+    const matches = tickets.filter(item => (!search || item.id === search || item.subject.includes(search) || item.relatedOrderNumber.includes(search)) && (!status || item.status === status));
     const start = url.searchParams.has('cursor') ? 1 : 0;
     return Response.json({ tickets: matches.slice(start, start + 1), hasMore: start + 1 < matches.length, nextCursor: 'older-ticket-page' });
   }
@@ -31,7 +31,7 @@ window.fetch = async (input, init) => {
     const { status } = JSON.parse(String(init.body));
     supportFixture.actions.push({ id: ticket.id, status });
     ticket.status = status;
-    return Response.json({ status, updatedAt: time });
+    return Response.json({ ticketId: ticket.id, status, updatedAt: time });
   }
   if (init?.method === 'POST') {
     const { body, isInternal } = JSON.parse(String(init.body));
@@ -39,7 +39,7 @@ window.fetch = async (input, init) => {
     if (!isInternal && ticket.status === 'open') ticket.status = 'assigned';
     const message = { id: `msg-${messages.length}`, body, isInternal, isRequester: false, createdAt: time };
     messages.push(message);
-    return Response.json({ status: ticket.status, message });
+    return Response.json({ success: true, ticketId: ticket.id, status: ticket.status, message });
   }
   if (url.searchParams.has('cursor')) return Response.json({ messages: messages.slice(0, -1), status: ticket.status, hasMore: false });
   return Response.json({ messages: messages.slice(-1), status: ticket.status, hasMore: true, nextCursor: 'older-thread-page' });

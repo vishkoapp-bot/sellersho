@@ -299,6 +299,9 @@ func TestSellerProfileDomainOwnershipAndTrustLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if replay, e := f.repo.RequestDomain(ctx, f.owner, f.first, host); e != nil || d.RequestID == "" || replay.RequestID != d.RequestID || replay.Token != d.Token {
+		t.Fatal("domain retry did not recover persisted request", e)
+	}
 	if _, err = f.repo.RequestDomain(ctx, f.owner, f.second, f.second+".example.com"); !errors.Is(err, repository.ErrPlanDomains) {
 		t.Fatalf("domain quota %v", err)
 	}
@@ -330,6 +333,10 @@ func TestSellerProfileDomainOwnershipAndTrustLifecycle(t *testing.T) {
 	call("admin", f.other, host, f.first, `{"action":"approve","revision":0}`, 409)
 	call("admin", f.other, host, f.first, `{"action":"approve","revision":1}`, 200)
 	call("admin", f.other, host, f.first, `{"action":"verify","revision":2}`, 200)
+	var trustNotices int
+	if err := f.db.QueryRow(`SELECT count(*) FROM notification_outbox WHERE recipient_user_id=$1 AND payload->>'store_id'=$2 AND payload->>'entity_type'='trust' AND payload->>'panel'='seller' AND payload->>'status'='approved'`, f.owner, f.first).Scan(&trustNotices); err != nil || trustNotices != 1 {
+		t.Fatal("trust notices", trustNotices, err)
+	}
 	if s := call("public", "", host, f.first, "", 200); !s.PlatformVerified || s.Status != "approved" || s.Code != "ABCd12345" {
 		t.Fatal("approved seal missing")
 	}

@@ -203,6 +203,7 @@ func productGapsTestDB(t *testing.T) *sql.DB {
 			created_at timestamp with time zone NOT NULL DEFAULT now(),
 			description text,
 			slug character varying(100))`,
+		`CREATE VIEW catalog_topic_matches AS SELECT category_slug AS slug,id AS niche_id FROM niches`,
 		`CREATE TABLE product_niches (product_id TEXT, niche_id TEXT, PRIMARY KEY (product_id, niche_id))`,
 		`CREATE TABLE inventory_balances (id TEXT PRIMARY KEY, product_id TEXT, supplier_id TEXT, owner_type TEXT, location_type TEXT, location_key TEXT, status TEXT, quantity INT DEFAULT 0 , reconciled BOOLEAN DEFAULT false, updated_at TIMESTAMPTZ DEFAULT NOW(), 
 			-- TEST-02: shape-compatible columns (shared-DB pollution repair)

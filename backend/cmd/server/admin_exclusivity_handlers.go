@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/drup/platform/internal/auth"
+	"github.com/drup/platform/internal/repository"
 )
 
 // Fix69 (W-ROUTES) R2: admin exclusivity-challenge review.
@@ -182,8 +183,14 @@ func wr69AdminChallengeReview(w http.ResponseWriter, r *http.Request, db *sql.DB
 		return
 	}
 	ctx := r.Context()
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	defer tx.Rollback()
 	var current string
-	err := db.QueryRowContext(ctx, `SELECT status FROM exclusivity_challenges WHERE id = $1`, id).Scan(&current)
+	err = tx.QueryRowContext(ctx, `SELECT status FROM exclusivity_challenges WHERE id = $1 FOR UPDATE`, id).Scan(&current)
 	if err == sql.ErrNoRows {
 		http.Error(w, `{"error":"Challenge not found"}`, http.StatusNotFound)
 		return
@@ -198,11 +205,11 @@ func wr69AdminChallengeReview(w http.ResponseWriter, r *http.Request, db *sql.DB
 	}
 	var res sql.Result
 	if req.Decision == "rejected" {
-		res, err = db.ExecContext(ctx, `UPDATE exclusivity_challenges
+		res, err = tx.ExecContext(ctx, `UPDATE exclusivity_challenges
 			SET status = 'rejected', rejection_reason = $1, reviewed_by = $2, reviewed_at = NOW()
 			WHERE id = $3 AND status = 'pending'`, reason, wr69Operator(r), id)
 	} else {
-		res, err = db.ExecContext(ctx, `UPDATE exclusivity_challenges
+		res, err = tx.ExecContext(ctx, `UPDATE exclusivity_challenges
 			SET status = 'approved', rejection_reason = NULL, reviewed_by = $1, reviewed_at = NOW()
 			WHERE id = $2 AND status = 'pending'`, wr69Operator(r), id)
 	}
@@ -212,6 +219,14 @@ func wr69AdminChallengeReview(w http.ResponseWriter, r *http.Request, db *sql.DB
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
 		http.Error(w, `{"error":"Challenge already reviewed"}`, http.StatusConflict)
+		return
+	}
+	if err = repository.NotifyCenterDecision(ctx, tx, "challenge", id, req.Decision, reason); err != nil {
+		writeInternalError(w, err)
+		return
+	}
+	if err = tx.Commit(); err != nil {
+		writeInternalError(w, err)
 		return
 	}
 	t01WriteJSON(w, http.StatusOK, map[string]interface{}{"success": true, "id": id, "status": req.Decision})

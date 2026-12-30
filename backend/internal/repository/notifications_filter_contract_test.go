@@ -60,6 +60,7 @@ func TestNotifKindRegistryCoversDeclarations(t *testing.T) {
 
 func TestNotificationWriterKindBodyMatchesFilter(t *testing.T) {
 	db := notifyWritersTestDB(t)
+	installTestNotificationTargets(t, db)
 	ctx := context.Background()
 	customer, seller, supplier, admin, warehouse, storeID, supplierID, productID := seedNotifyOrderWorld(t, db)
 	const (
@@ -149,13 +150,33 @@ func TestNotificationWriterKindBodyMatchesFilter(t *testing.T) {
 			NotifyFinanceAdjustment(ctx, db, "supplier", supplierID, "debit", amount, "تعدیل تست", "ADJ-1")
 		}},
 		{"payout reviewed", "payout_reviewed", "", []string{supplier}, func(t *testing.T) {
-			notifyPayoutReviewed(ctx, db, "pay-1", "approved", "", amount, "", supplierID)
+			tx, err := db.BeginTx(ctx, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer tx.Rollback()
+			if err := notifyPayoutReviewed(ctx, tx, "pay-1", "approved", "", amount, "", supplierID); err != nil {
+				t.Fatal(err)
+			}
+			if err := tx.Commit(); err != nil {
+				t.Fatal(err)
+			}
 		}},
 		{"payout transfer confirmed", "payout_transfer_confirmed", "", []string{supplier}, func(t *testing.T) {
 			notifyPayoutTransferConfirmed(ctx, db, "pay-1", "REF-1", amount, "", supplierID)
 		}},
 		{"payout requested", "payout_requested", "", []string{admin}, func(t *testing.T) {
-			notifyPayoutRequested(ctx, db, "pay-1", "تسویه", amount, storeID)
+			tx, err := db.BeginTx(ctx, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer tx.Rollback()
+			if err := notifyPayoutRequested(ctx, tx, "pay-1", amount, storeID); err != nil {
+				t.Fatal(err)
+			}
+			if err := tx.Commit(); err != nil {
+				t.Fatal(err)
+			}
 		}},
 		{"settlement skipped", "settlement_skipped", "", []string{seller}, func(t *testing.T) {
 			notifySettlementSkipped(ctx, db, storeID, "1405-08", amount)

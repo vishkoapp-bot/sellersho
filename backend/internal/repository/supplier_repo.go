@@ -1287,7 +1287,7 @@ func (r *SupplierRepository) FindDuplicateProduct(ctx context.Context, supplierI
 // the matched product's supplier; the full proposal is stored as the
 // challenger payload so reviewers see exactly what was proposed.
 func (r *SupplierRepository) CreateExclusivityChallenge(ctx context.Context, supplierID, branch string, proposedPrice int64, proposal map[string]interface{}, holder *DuplicateProduct, variantName, variantAttrsJSON string, variantNames []string) (string, error) {
-	id := "chal-" + uuid.NewString()[:12]
+	id := "chal-" + uuid.NewString()
 	title, _ := proposal["title"].(string)
 	brand, _ := proposal["brand"].(string)
 	catSlug, _ := proposal["categorySlug"].(string)
@@ -1296,7 +1296,10 @@ func (r *SupplierRepository) CreateExclusivityChallenge(ctx context.Context, sup
 	if strings.TrimSpace(barcode) != "" {
 		identityKey = "barcode:" + strings.TrimSpace(barcode)
 	}
-	proposalJSON, _ := json.Marshal(proposal)
+	proposalJSON, err := json.Marshal(proposal)
+	if err != nil {
+		return "", err
+	}
 	variantNamesJSON, _ := json.Marshal(variantNames)
 	if variantNames == nil {
 		variantNamesJSON = []byte("[]")
@@ -1309,7 +1312,23 @@ func (r *SupplierRepository) CreateExclusivityChallenge(ctx context.Context, sup
 		holderSupplier = holder.SupplierID
 		holderProduct = holder.ID
 	}
-	_, err := r.db.ExecContext(ctx, `
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback()
+	if err = lockPendingSubmission(ctx, tx, "challenge", supplierID); err != nil {
+		return "", err
+	}
+	var prior string
+	err = tx.QueryRowContext(ctx, `SELECT id FROM exclusivity_challenges WHERE supplier_id=$1 AND status='pending' AND holder_product_id=$2 AND branch=$3 AND proposed_price=$4 AND challenger_payload=$5::jsonb AND variant_name=$6 AND variant_attributes=$7 AND variant_names=$8::jsonb ORDER BY created_at DESC,id LIMIT 1`, supplierID, holderProduct, branch, proposedPrice, proposalJSON, variantName, variantAttrsJSON, variantNamesJSON).Scan(&prior)
+	if err == nil {
+		return prior, tx.Commit()
+	}
+	if err != sql.ErrNoRows {
+		return "", err
+	}
+	_, err = tx.ExecContext(ctx, `
 		INSERT INTO exclusivity_challenges
 		  (id, supplier_id, branch, proposed_price, product_title, product_brand,
 		   product_category, barcode, product_identity_key, holder_kind, holder_id,
@@ -1322,7 +1341,16 @@ func (r *SupplierRepository) CreateExclusivityChallenge(ctx context.Context, sup
 	if err != nil {
 		return "", err
 	}
-	return id, nil
+	if err = NotifyCenterReviewers(ctx, tx, "challenge", id, "چالش انحصار کالا"); err != nil {
+		return "", err
+	}
+	return id, tx.Commit()
+}
+
+// Serialize identical retries per supplier without blocking unrelated owners.
+func lockPendingSubmission(ctx context.Context, tx *sql.Tx, kind, owner string) error {
+	_, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, "pending:"+kind+":"+owner)
+	return err
 }
 
 func (r *SupplierRepository) ProposeProduct(ctx context.Context, supplierID string, data map[string]interface{}) (string, error) {
@@ -1362,6 +1390,17 @@ func (r *SupplierRepository) ProposeProduct(ctx context.Context, supplierID stri
 		return "", err
 	}
 
+	if err = lockPendingSubmission(ctx, tx, "product", supplierID); err != nil {
+		return "", err
+	}
+	var prior string
+	err = tx.QueryRowContext(ctx, `SELECT id FROM pending_approvals WHERE requested_by=$1 AND status='pending' AND entity_type='proposed_product' AND requested_data=$2::jsonb ORDER BY created_at DESC,id LIMIT 1`, supplierID, rawData).Scan(&prior)
+	if err == nil {
+		return prior, tx.Commit()
+	}
+	if err != sql.ErrNoRows {
+		return "", err
+	}
 	query := `
 		INSERT INTO pending_approvals (id, entity_type, target_id, title, requested_data, requested_by, status, created_at)
 		VALUES ($1, 'proposed_product', $1, $2, $3, $4, 'pending', NOW())
@@ -2598,6 +2637,17 @@ func (r *SupplierRepository) RequestWarrantyProperty(ctx context.Context, suppli
 		if !owned {
 			return "", ErrWarrantyProductForbidden
 		}
+	}
+	if err = lockPendingSubmission(ctx, tx, "warranty", supplierID); err != nil {
+		return "", err
+	}
+	var prior string
+	err = tx.QueryRowContext(ctx, `SELECT w.id FROM warranty_property_requests w JOIN pending_approvals a ON a.id=w.id AND a.requested_by=w.supplier_id AND a.entity_type='warranty_property' AND a.status='pending' WHERE w.supplier_id=$1 AND COALESCE(w.product_id,'')=$2 AND w.proposed_name=$3 AND w.description=$4 AND w.image_urls::jsonb=$5::jsonb AND w.status='pending' ORDER BY a.created_at DESC,a.id LIMIT 1`, supplierID, productID, name, description, raw).Scan(&prior)
+	if err == nil {
+		return prior, tx.Commit()
+	}
+	if err != sql.ErrNoRows {
+		return "", err
 	}
 	if _, err = tx.ExecContext(ctx, `INSERT INTO warranty_property_requests(id,supplier_id,product_id,proposed_name,description,image_urls) VALUES($1,$2,NULLIF($3,''),$4,$5,$6)`, id, supplierID, productID, name, description, raw); err != nil {
 		return "", err
@@ -4685,6 +4735,9 @@ func (r *SupplierRepository) requestSettlement(ctx context.Context, supplierID s
 	if err := command.recordTx(ctx, tx, requestID); err != nil {
 		return "", err
 	}
+	if err := notifyPayoutRequested(ctx, tx, requestID, amount, ""); err != nil {
+		return "", err
+	}
 	if err := tx.Commit(); err != nil {
 		return "", err
 	}
@@ -4982,7 +5035,13 @@ func (r *SupplierRepository) RequestSupplierShippingMethod(ctx context.Context, 
 	if method != "direct" && method != "warehouse" {
 		return fmt.Errorf("invalid shipping method")
 	}
-	res, err := r.db.ExecContext(ctx, `
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var owner string
+	err = tx.QueryRowContext(ctx, `
 		INSERT INTO supplier_shipping_methods (owner_user_id, method, status, requested_at)
 		SELECT s.owner_user_id::text, $2, 'requested', NOW() FROM suppliers s WHERE s.id = $1 AND s.owner_user_id IS NOT NULL
 		ON CONFLICT (owner_user_id, method) DO UPDATE
@@ -4990,19 +5049,17 @@ func (r *SupplierRepository) RequestSupplierShippingMethod(ctx context.Context, 
 		      -- Retain a manual block for SLA automation, but don't let
 		      -- a previous automatic decision cancel a fresh request.
 		      decided_by = NULLIF(supplier_shipping_methods.decided_by, 'system:sla')
-		  WHERE supplier_shipping_methods.status = 'disabled'
-	`, supplierID, method)
-	if err != nil {
-		return err
-	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if n == 0 {
+		  WHERE supplier_shipping_methods.status = 'disabled' RETURNING owner_user_id`, supplierID, method).Scan(&owner)
+	if errors.Is(err, sql.ErrNoRows) {
 		return ErrShippingMethodConflict
 	}
-	return nil
+	if err != nil {
+		return err
+	}
+	if err = NotifyCenterReviewers(ctx, tx, "shipping", owner+":"+method, "درخواست فعال‌سازی روش ارسال"); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // DecideSupplierShippingMethod is the admin side of the same policy:
@@ -5015,22 +5072,34 @@ func (r *SupplierRepository) DecideSupplierShippingMethod(ctx context.Context, s
 	if status != "enabled" && status != "disabled" {
 		return fmt.Errorf("invalid shipping method status")
 	}
-	res, err := r.db.ExecContext(ctx, `
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var owner string
+	err = tx.QueryRowContext(ctx, `
 		UPDATE supplier_shipping_methods ssm SET status = $3, decided_at = NOW(), decided_by = $4
 		FROM suppliers s
-		WHERE s.owner_user_id::text = ssm.owner_user_id AND s.id = $1 AND ssm.method = $2 AND ssm.status <> $3
-	`, supplierID, method, status, decidedBy)
-	if err != nil {
-		return err
-	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if n == 0 {
+		WHERE s.owner_user_id::text = ssm.owner_user_id AND s.id = $1 AND ssm.method = $2 AND ssm.status <> $3 RETURNING ssm.owner_user_id`, supplierID, method, status, decidedBy).Scan(&owner)
+	if errors.Is(err, sql.ErrNoRows) {
 		return ErrShippingMethodConflict
 	}
-	return nil
+	if err != nil {
+		return err
+	}
+	label := "ارسال مستقیم"
+	if method == "warehouse" {
+		label = "ارسال از انبار مرکزی"
+	}
+	body := label + " غیرفعال است."
+	if status == "enabled" {
+		body = label + " فعال شد."
+	}
+	if err = approvalNoticeTx(ctx, tx, owner, NotifKindRequestReviewed, "بررسی روش ارسال", body, map[string]any{"panel": "supplier", "request_id": owner + ":" + method, "supplier_id": supplierID, "entity_type": "shipping", "status": status}); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (r *SupplierRepository) UpdateTapinShopID(ctx context.Context, supplierID, shopID string) error {
@@ -6008,6 +6077,7 @@ func (r *SupplierRepository) ListSupplierStorageFees(ctx context.Context, suppli
 // SupplierAddon mirrors product_addons owned by one supplier
 // (migration 202610230005) for GET /supplier/addons (D12).
 type SupplierAddon struct {
+	RequestID       string            `json:"requestId,omitempty"`
 	ID              string            `json:"id"`
 	Title           string            `json:"title"`
 	Description     string            `json:"description"`
@@ -6111,7 +6181,24 @@ func (r *SupplierRepository) CreateSupplierAddon(ctx context.Context, supplierID
 		return nil, err
 	}
 	defer tx.Rollback()
-	a.ID = "addon-" + uuid.NewString()[:12]
+	if err = lockPendingSubmission(ctx, tx, "addon", supplierID); err != nil {
+		return nil, err
+	}
+	raw, err := addonData(a)
+	if err != nil {
+		return nil, err
+	}
+	err = tx.QueryRowContext(ctx, `SELECT a.id,p.id FROM product_addons a JOIN pending_approvals p ON p.target_id=a.id AND p.requested_by=a.owner_supplier_id
+ WHERE a.owner_type='supplier' AND a.owner_supplier_id=$1 AND a.approval_status='pending' AND p.status='pending' AND p.entity_type='product_addon' AND p.requested_data=$2::jsonb ORDER BY p.created_at DESC,p.id LIMIT 1 FOR UPDATE OF a`, supplierID, raw).Scan(&a.ID, &a.RequestID)
+	if err == nil {
+		a.ApprovalStatus = "pending"
+		a.IsActive = false
+		return a, tx.Commit()
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
+	a.ID = "addon-" + uuid.NewString()
 	_, err = tx.ExecContext(ctx, `
 		INSERT INTO product_addons (id, owner_type, owner_supplier_id, title, description, kind, price_mode, price_value, cap_toman, approval_status, is_active, sort_order, linked_product_id)
 		VALUES ($1, 'supplier', $2, $3, $4, $5, $6, $7, $8, 'pending', FALSE, $9, $10)
@@ -6122,10 +6209,14 @@ func (r *SupplierRepository) CreateSupplierAddon(ctx context.Context, supplierID
 	if err := queueAddonReview(ctx, tx, supplierID, a); err != nil {
 		return nil, err
 	}
+	if err := tx.QueryRowContext(ctx, `SELECT created_at,approval_status,is_active FROM product_addons WHERE id=$1`, a.ID).Scan(&a.CreatedAt, &a.ApprovalStatus, &a.IsActive); err != nil {
+		return nil, err
+	}
+	a.Attachments = []AddonAttachment{}
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
-	return r.GetSupplierAddon(ctx, supplierID, a.ID)
+	return a, nil
 }
 
 func (r *SupplierRepository) GetSupplierAddon(ctx context.Context, supplierID, addonID string) (*SupplierAddon, error) {
@@ -6546,7 +6637,7 @@ func (r *SupplierRepository) ResubmitCatalogReview(ctx context.Context, supplier
 	defer tx.Rollback()
 	var currentStatus string
 	var rawData []byte
-	err = tx.QueryRowContext(ctx, `SELECT requested_data,status FROM pending_approvals WHERE id = $1 AND requested_by = $2 FOR UPDATE`, proposalID, supplierID).Scan(&rawData, &currentStatus)
+	err = tx.QueryRowContext(ctx, `SELECT requested_data,status FROM pending_approvals WHERE id = $1 AND requested_by = $2 AND entity_type='proposed_product' FOR UPDATE`, proposalID, supplierID).Scan(&rawData, &currentStatus)
 	if err != nil {
 		return err
 	}
@@ -6578,9 +6669,11 @@ func (r *SupplierRepository) ResubmitCatalogReview(ctx context.Context, supplier
 		return err
 	}
 	parsed := map[string]interface{}{}
-	_ = json.Unmarshal(rawData, &parsed)
+	if json.Unmarshal(rawData, &parsed) != nil {
+		return ErrOutstandingCorrections
+	}
 	if parsed == nil {
-		parsed = map[string]interface{}{}
+		return ErrOutstandingCorrections
 	}
 	applied := []string{}
 	applyStr := func(dataKey, fieldKey, storeKey string) {

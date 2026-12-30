@@ -21,6 +21,8 @@ let warehouseReturnAddress = {
 };
 let finishTransfer: (() => void) | undefined;
 let storefrontApprovalPending = true;
+let centerDecided = false;
+let centerAttempts = 0;
 let noticeReady = false;
 let noticeRead = false;
 const approvalId = 'req-e2f12b33-3954-4561-b23a-bbeb33832d00';
@@ -35,6 +37,23 @@ Object.assign(window, { adminMobileFixture: {
 
 window.fetch = async (input, options) => {
   const { pathname, searchParams } = new URL(String(input), location.href);
+  if (pathname === '/api/v1/admin/approvals' && searchParams.get('scope') === 'center') {
+    const waiting = !centerDecided;
+    const created = '2026-11-22T12:00:00Z';
+    const items = [
+      {kind:'challenge',id:'challenge-31',role:'supplier',title:'بررسی مدل تازهٔ هدفون بی‌سیم با قابلیت حذف صدای محیط',name:'تأمین‌کنندهٔ آزمایشی',status:waiting?'pending':'rejected',waiting,created,detail:{variant:'مشکی'}},
+      {kind:'withdrawal',id:'withdraw-7',role:'customer',title:'درخواست آزمایشی',status:'pending',waiting:true,created},
+      {kind:'early',id:'early-9',role:'dropshipper',title:'فروشگاه آزمایشی',status:'pending',waiting:true,created},
+    ].filter(row => (searchParams.get('status') === 'all' || row.waiting) && (!searchParams.has('q') || row.id.includes(searchParams.get('q')!)));
+    return Response.json({items,total:items.length,pending:waiting?3:2,kinds:['challenge','withdrawal','early'],roles:['supplier','customer','dropshipper'],statuses:['pending','rejected']});
+  }
+  if (pathname === '/api/v1/admin/exclusivity-challenges/challenge-31/review' && options?.method === 'POST') {
+    const {decision, reason} = JSON.parse(String(options.body));
+    if (++centerAttempts === 1) return Response.json({success:true,id:'wrong',status:decision});
+    if (reason !== 'نیاز به اصلاح' || decision !== 'rejected') return Response.json({}, {status:400});
+    centerDecided = true;
+    return Response.json({success:true,id:'challenge-31',status:decision});
+  }
   const attempt = (attempts.get(pathname) ?? 0) + 1;
   attempts.set(pathname, attempt);
   const failure = (error: string) => Response.json({ error }, { status: 503 });

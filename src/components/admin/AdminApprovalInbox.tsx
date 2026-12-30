@@ -109,6 +109,7 @@ function StoreComparison({ item }: { item: PendingApprovalItem }) {
 }
 
 interface InboxProps {
+  onDecision?: () => void;
   requestId?: string | null;
   refreshKey?: string;
   filter?: ApprovalFilter;
@@ -116,7 +117,7 @@ interface InboxProps {
   onFilterChange?: (filter: ApprovalFilter) => void;
 }
 
-export const AdminApprovalInbox: React.FC<InboxProps> = ({ requestId, refreshKey, filter, defaultFilter = 'all', onFilterChange }) => {
+export const AdminApprovalInbox: React.FC<InboxProps> = ({ onDecision, requestId, refreshKey, filter, defaultFilter = 'all', onFilterChange }) => {
   const { unifiedPendingApprovals, approveUnifiedItem, rejectUnifiedItem, toPersianDigits } = useStore();
   const { success, warning, error } = useToast();
   const [localFilter, setLocalFilter] = useState<ApprovalFilter>(defaultFilter);
@@ -129,6 +130,8 @@ export const AdminApprovalInbox: React.FC<InboxProps> = ({ requestId, refreshKey
   const [loadError, setLoadError] = useState('');
 
   const [loading, setLoading] = useState(!isMockMode());
+  const reviewing = useRef(false);
+  const [decisionError, setDecisionError] = useState('');
   const [deciding, setDeciding] = useState('');
   const generation = useRef(0);
 
@@ -200,7 +203,9 @@ export const AdminApprovalInbox: React.FC<InboxProps> = ({ requestId, refreshKey
   const countByType = (type: ApprovalFilter) => pending.filter(item => matchesFilter(item.entityType, type)).length;
 
   const review = async (item: PendingApprovalItem, status: 'approved' | 'rejected') => {
-    if (deciding || !canDecide(item.entityType)) return;
+    if (reviewing.current || !canDecide(item.entityType)) return;
+    reviewing.current = true;
+    setDecisionError('');
     setDeciding(item.id);
     try {
       let pendingDNS = false;
@@ -213,6 +218,7 @@ export const AdminApprovalInbox: React.FC<InboxProps> = ({ requestId, refreshKey
         });
         pendingDNS = item.entityType === 'custom_domain' && result.dnsVerified !== true;
         setServerApprovals(rows => rows.filter(row => row.id !== item.id));
+        onDecision?.();
         void fetchApprovals();
       }
       if (status === 'rejected') warning(`درخواست «${item.title}» رد شد.`);
@@ -220,10 +226,12 @@ export const AdminApprovalInbox: React.FC<InboxProps> = ({ requestId, refreshKey
       else success(`درخواست «${item.title}» تأیید و در سیستم اعمال شد.`);
       setInspectingItem(null);
     } catch (err) {
-      error(err instanceof Error ? err.message : 'ثبت تصمیم تأیید نشد.');
+      const message = err instanceof Error ? err.message : 'ثبت تصمیم تأیید نشد.';
+      setDecisionError(message);
+      error(message);
       void fetchApprovals();
-      setInspectingItem(null);
     } finally {
+      reviewing.current = false;
       setDeciding('');
     }
   };
@@ -234,6 +242,7 @@ export const AdminApprovalInbox: React.FC<InboxProps> = ({ requestId, refreshKey
     loadError || (loading && !serverApprovals.length) ? '' : toPersianDigits(countByType(type));
   const openDetails = (item: PendingApprovalItem, reject = false) => {
     setReason('');
+    setDecisionError('');
     setRejecting(reject);
     setInspectingItem(item);
   };
@@ -369,7 +378,7 @@ export const AdminApprovalInbox: React.FC<InboxProps> = ({ requestId, refreshKey
           })}
         </div>
       )}
-      {inspectingItem?.entityType === 'proposed_product' && <ProductFieldReview id={inspectingItem.id} onClose={closeDetails} onUpdated={fetchApprovals} />}
+      {inspectingItem?.entityType === 'proposed_product' && <ProductFieldReview id={inspectingItem.id} onClose={closeDetails} onUpdated={async () => {onDecision?.(); await fetchApprovals();}} />}
       {inspectingItem && inspectingItem.entityType !== 'proposed_product' && (
         <SupplierDialog wide={inspectingItem.entityType === 'product_amendment'} titleId="approval-details-title"  onDismiss={deciding ? undefined : closeDetails}>
           <SupplierDialogHeading id="approval-details-title" title={rejecting ? 'رد درخواست' : inspectingItem.entityType === 'product_amendment' ? 'بررسی ویرایش کالا' : 'جزئیات درخواست'} onClose={closeDetails} busy={!!deciding} />
@@ -391,6 +400,7 @@ export const AdminApprovalInbox: React.FC<InboxProps> = ({ requestId, refreshKey
             ))}
           </dl>}
           <div className={inspectingItem.entityType === 'product_amendment' ? 'sticky -bottom-4 -mb-4 z-10 border-t border-brand-border bg-white pb-4 pt-3 sm:-bottom-5 sm:-mb-5 sm:pb-5' : undefined}>
+          {decisionError && <p role="alert">{decisionError}</p>}
           {rejecting && <label className="mb-4 block text-sm font-bold text-slate-800">دلیل رد برای متقاضی (اختیاری)
             <textarea value={reason} onChange={e => setReason(e.target.value)} rows={3}
               className="mt-2 block w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-normal leading-7" />

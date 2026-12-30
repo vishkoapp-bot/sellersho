@@ -1833,7 +1833,7 @@ func (h *SupplierHandlers) HandleResubmitCatalogReview(w http.ResponseWriter, r 
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]interface{}{"ok": true})
+	json.NewEncoder(w).Encode(map[string]interface{}{"ok": true, "id": proposalID, "status": "pending"})
 }
 
 // GET /api/v1/supplier/settlement/storage-fees (D12, read-only).
@@ -2507,13 +2507,13 @@ func (h *SupplierHandlers) HandleAdminReviewPriceIncrease(w http.ResponseWriter,
 		return
 	}
 	var req struct {
-		Approved bool `json:"approved"`
+		Approved *bool `json:"approved"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Approved == nil {
 		http.Error(w, `{"error":"Invalid request payload"}`, http.StatusBadRequest)
 		return
 	}
-	row, err := h.pricingRepo.ReviewPriceIncrease(r.Context(), requestID, req.Approved, adminClaimsUserID(r))
+	row, err := h.pricingRepo.ReviewPriceIncrease(r.Context(), requestID, *req.Approved, adminClaimsUserID(r))
 	if err != nil {
 		switch {
 		case errors.Is(err, repository.ErrPriceIncreaseNotFound):

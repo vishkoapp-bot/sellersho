@@ -1,5 +1,5 @@
 import { apiRequest } from './apiClient';
-export interface Domain { domain: string; storeId: string; verificationToken: string; status: string; approved: boolean; rejected?: boolean; }
+export interface Domain { requestId?: string; rejectionReason?: string; domain: string; storeId: string; verificationToken: string; status: string; approved: boolean; rejected?: boolean; }
 
 // Batch 1 (C6, H1): the live /seller/domains endpoint returns a bare
 // array, but the panel fed the response straight into setDomains and
@@ -16,7 +16,7 @@ export const normalizeDomainRows = (data: unknown): Domain[] => {
   const domains: Domain[] = [];
   for (const row of rows) {
     if (!row || typeof row !== 'object') continue;
-    const { domain, storeId, verificationToken, status, approved, rejected } = row as Partial<Record<keyof Domain, unknown>>;
+    const { domain, storeId, verificationToken, status, approved, rejected, requestId, rejectionReason } = row as Partial<Record<keyof Domain, unknown>>;
     if (typeof domain !== 'string' || domain.trim() === '') continue;
     domains.push({
       domain,
@@ -25,6 +25,8 @@ export const normalizeDomainRows = (data: unknown): Domain[] => {
       status: typeof status === 'string' ? status : '',
       approved: approved === true,
       ...(rejected === true ? { rejected: true } : {}),
+      ...(typeof requestId === 'string' && requestId.trim() && {requestId}),
+      ...(rejected === true && typeof rejectionReason === 'string' && rejectionReason.trim() && {rejectionReason}),
     });
   }
   return domains;

@@ -266,5 +266,8 @@ func (r *StoreRepository) CreateSupportTicketWithKey(ctx context.Context, actor 
 	if _, err := tx.ExecContext(ctx, `INSERT INTO support_ticket_messages(ticket_id,author_user_id,body) VALUES($1,$2,$3)`, id, actor.UserID, message); err != nil {
 		return "", err
 	}
+	if err = NotifyCenterReviewers(ctx, tx, "ticket", id, "تیکت پشتیبانی جدید"); err != nil {
+		return "", err
+	}
 	return id, tx.Commit()
 }

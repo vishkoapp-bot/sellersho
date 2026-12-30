@@ -224,6 +224,15 @@ func TestEDGE01DomainAllowCache(t *testing.T) {
 	if err := db.QueryRow(`SELECT id FROM pending_approvals WHERE target_id=$1 AND entity_type='custom_domain' ORDER BY created_at DESC, id DESC LIMIT 1`, slugB).Scan(&newApprovalID); err != nil {
 		t.Fatalf("new pending row id: %v", err)
 	}
+	replayed, err := repo.RequestStoreChangeReceipt(ctx, ownerB, slugB, "custom_domain", hostB)
+	if err != nil || replayed != newApprovalID {
+		t.Fatal("active domain retry lost its receipt", err)
+	}
+	var pending int
+	if err := db.QueryRow(`SELECT count(*) FROM pending_approvals WHERE target_id=$1 AND entity_type='custom_domain' AND status='pending'`, slugB).Scan(&pending); err != nil || pending != 1 {
+		t.Fatal("duplicate domain request", pending, err)
+	}
+
 	if err := adminRepo.ReviewPendingApproval(ctx, newApprovalID, "approved", ""); err != nil {
 		t.Fatalf("ReviewPendingApproval(new row, approved): %v", err)
 	}

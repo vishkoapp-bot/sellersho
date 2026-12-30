@@ -49,6 +49,7 @@ func openFinanceBalanceDB(t *testing.T) *sql.DB {
 		}
 	}
 	addPlanFixture(t, db, true)
+	installTestNotificationTargets(t, db)
 	return db
 }
 
@@ -974,5 +975,17 @@ func TestFinanceReviewStatementPeriodReservationsAreNotPostedTwice(t *testing.T)
 	}
 	if current.TotalCredit != 0 || current.TotalDebit != 50000 || current.OpeningAvailable != 1000000 || current.ClosingAvailable != 1000000 || current.OpeningReserved != 1000000 || current.ClosingReserved != 950000 {
 		t.Fatalf("current period %+v", current)
+	}
+}
+
+// The private financial fixtures also exercise transactional request receipts.
+func installTestNotificationTargets(t *testing.T, db *sql.DB) {
+	t.Helper()
+	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS user_capabilities(user_id UUID, capability text,status text DEFAULT 'active');
+ CREATE TABLE IF NOT EXISTS notification_outbox(
+ id UUID DEFAULT gen_random_uuid() PRIMARY KEY, recipient_user_id UUID NOT NULL,
+ kind text NOT NULL,title text NOT NULL,body text NOT NULL,payload jsonb NOT NULL,
+ status text DEFAULT 'pending',created_at timestamptz DEFAULT now())`); err != nil {
+		t.Fatal(err)
 	}
 }

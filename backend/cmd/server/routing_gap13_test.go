@@ -550,6 +550,17 @@ func TestGap13QuoteOrderParity(t *testing.T) {
 
 func TestGap13ShippingMethodLifecycle(t *testing.T) {
 	rp := gap13Setup(t)
+	var owner string
+	if err := rp.db.QueryRow(`INSERT INTO users(mobile,full_name,role) VALUES ('09000009112','Shipping fixture','supplier') RETURNING id`).Scan(&owner); err != nil {
+		t.Fatal(err)
+	}
+	defer rp.db.Exec(`DELETE FROM users WHERE id=$1`, owner)
+	if _, err := rp.db.Exec(`UPDATE suppliers SET owner_user_id=$1 WHERE id='sup-direct-only'`, owner); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rp.db.Exec(`UPDATE supplier_shipping_methods SET owner_user_id=$1 WHERE owner_user_id='owner-direct'`, owner); err != nil {
+		t.Fatal(err)
+	}
 	h := &SupplierHandlers{supplierRepo: rp.supplierRepo}
 	call := func(handler http.HandlerFunc, body string, want int) *httptest.ResponseRecorder {
 		t.Helper()
@@ -588,6 +599,11 @@ func TestGap13ShippingMethodLifecycle(t *testing.T) {
 	old := gap13QuoteID(t, rp, line)
 	seedShippingInventoryFixtureLot(t, rp.db, "p-wh-directonly", "sup-direct-only", "wh-central", "", 10)
 	call(decide, approve, 200)
+	call(decide, approve, 409)
+	var decisions int
+	if err := rp.db.QueryRow(`SELECT count(*) FROM notification_outbox WHERE recipient_user_id=$1 AND payload->>'request_id'=$2 AND payload->>'supplier_id'='sup-direct-only' AND payload->>'panel'='supplier'`, owner, owner+":warehouse").Scan(&decisions); err != nil || decisions != 2 {
+		t.Fatalf("shipping decisions %d %v", decisions, err)
+	}
 	call(request, ask, 409)
 	if result := gap13CreateOrder(t, rp, gap13OrderBody(line, old)); result.Code != http.StatusBadRequest || !strings.Contains(result.Body.String(), "shipping_quote_changed") {
 		t.Fatalf("stale routing: %d %s", result.Code, result.Body.String())

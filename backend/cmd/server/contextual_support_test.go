@@ -135,7 +135,14 @@ func TestContextualSupportOwnershipAndStaffReply(t *testing.T) {
 	}
 	staffReply := func(w http.ResponseWriter, r *http.Request) { handleT01AdminTicketReply(w, r, db, result.ID) }
 	call(staffReply, staff, http.MethodPost, "/api/v1/admin/tickets/"+result.ID+"/reply", `{"body":"private note","isInternal":true}`, 200)
-	call(staffReply, staff, http.MethodPost, "/api/v1/admin/tickets/"+result.ID+"/reply", `{"body":"staff reply"}`, 200)
+	replyKey := uuid.NewString()
+	for i := 0; i < 2; i++ {
+		call(staffReply, staff, http.MethodPost, "/api/v1/admin/tickets/"+result.ID+"/reply", `{"body":"staff reply"}`, 200, replyKey)
+	}
+	call(staffReply, staff, http.MethodPost, "/api/v1/admin/tickets/"+result.ID+"/reply", `{"body":"conflicting text"}`, 409, replyKey)
+	if err := db.QueryRow(`SELECT count(*) FROM support_ticket_messages WHERE ticket_id=$1 AND author_user_id=$2 AND NOT is_internal`, result.ID, staff).Scan(&total); err != nil || total != 1 {
+		t.Fatal("staff retry duplication", total, err)
+	}
 	if err := db.QueryRow(`SELECT count(*) FROM notification_outbox WHERE recipient_user_id=$1 AND kind='ticket_reply' AND payload->>'ticket_id'=$2`, supplierUser, result.ID).Scan(&total); err != nil || total != 1 {
 		t.Fatalf("expected one public reply notification, got %d: %v", total, err)
 	}

@@ -329,6 +329,15 @@ func TestPersistenceAddonReviewAndReplacement(t *testing.T) {
 	const approve = `{"status":"approved"}`
 	const reject = `{"status":"rejected","rejectionReason":"اصلاح شود"}`
 	stale := pending()
+	if a.RequestID != stale {
+		t.Fatal("missing addon review receipt")
+	}
+	retry := *a
+	retry.ID = ""
+	again, err := repo.CreateSupplierAddon(ctx, f.supplier, &retry)
+	if err != nil || again.ID != a.ID || again.RequestID != stale {
+		t.Fatal("duplicate addon created", err)
+	}
 	if err := repo.SetSupplierAddonActive(ctx, f.supplier, a.ID, true); err == nil {
 		t.Fatal("unapproved addon activated")
 	}

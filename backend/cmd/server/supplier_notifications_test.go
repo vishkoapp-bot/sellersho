@@ -446,6 +446,7 @@ func TestSupplierNotificationsSupplierKindFilter(t *testing.T) {
 		{"supplier_return_in_transit", "Supplier return in transit", "یک مرجوعی تأمین‌کننده تحویل پست شد و در راه مقصد است؛ برای تحویل آن آماده باشید."},                                                                          // notifications.go:1104
 	}
 	dual := []seed{
+		{repository.NotifKindRequestReviewed, "Request reviewed", "درخواست تأیید شد."},
 		{"delivery_confirmed", "Supplier delivery confirmed", "تحویل سفارش ORD-FILTER تایید شد. سود فروشنده پس از پایان مهلت مرجوعی آزاد می‌شود."},                                              // notifications.go:440
 		{"order_cancelled", "Supplier order cancelled", "سفارش ORD-FILTER لغو شد؛ آماده‌سازی آن را متوقف کنید."},                                                                                // notifications.go:396
 		{"dispute_resolved", "Supplier dispute resolved", "در پرونده اختلاف سفارش ORD-FILTER مسئولیت با تأمین‌کننده اعلام شد (مبلغ ادعا: 100,000 تومان). جزئیات را در پنل تأمین‌کننده ببینید."}, // notifications.go:632
@@ -499,6 +500,9 @@ func TestSupplierNotificationsSupplierKindFilter(t *testing.T) {
 			switch row.kind {
 			case "approval_rejected":
 				payload["entity_type"] = "product_amendment"
+			case repository.NotifKindRequestReviewed:
+				payload["panel"] = "supplier"
+				payload["supplier_id"] = "sup-ntf-a"
 			case "payout_reviewed", "payout_transfer_confirmed", "low_stock", "payment_confirmed", "order_placed":
 				payload["supplier_id"] = "sup-ntf-a"
 			case "return_shipped":
@@ -561,6 +565,7 @@ func TestSupplierNotificationTicketRepliesAreScopedToActiveMembership(t *testing
 		t.Cleanup(func() { _, _ = f.db.Exec(`DELETE FROM support_tickets WHERE id=$1`, id) })
 		return f.seedOutboxFull(t, recipient, repository.NotifKindTicketReply, id, `{"ticket_id":"`+id+`"}`, "pending")
 	}
+	otherDecision := f.seedOutboxFull(t, member, repository.NotifKindRequestReviewed, "other review", `{"panel":"supplier","supplier_id":"sup-ntf-b"}`, "pending")
 	own := seedReply("ntf-member-own", "supplier", "sup-ntf-a", member, member)
 	other := seedReply("ntf-member-other", "supplier", "sup-ntf-b", member, member)
 	seller := seedReply("ntf-member-seller", "seller", "", member, member)
@@ -572,7 +577,7 @@ func TestSupplierNotificationTicketRepliesAreScopedToActiveMembership(t *testing
 		user, mobile, allowedID string
 		hiddenIDs               []string
 	}{
-		{member, "09120000104", own, []string{other, seller, wrongRequester}},
+		{member, "09120000104", own, []string{other, seller, wrongRequester, otherDecision}},
 		{f.ownerA, "09120000101", legacyOwner, []string{ownerSeller}},
 	} {
 		token := f.token(t, entry.user, entry.mobile, "supplier")

@@ -12,6 +12,8 @@ import { apiRequest } from '../../services/apiClient';
 import { AdminOverviewTab } from './AdminOverviewTab';
 import { AdminOrdersTab } from './AdminOrdersTab';
 import { AdminStoresTab } from './AdminStoresTab';
+import { RequestCenter } from './RequestCenter';
+import { isMockMode } from '../../services/apiClient';
 import { AdminApprovalInbox } from './AdminApprovalInbox';
 import { AdminSuppliersTab } from './AdminSuppliersTab';
 import { AdminCatalogTab } from './AdminCatalogTab';
@@ -74,6 +76,7 @@ export function AdminDashboardView({ onBackToCustomerSite }: { onBackToCustomerS
   const { warning } = useToast();
   const [requested, setRequested] = useState(requestedAdminSection);
   const [target, setTarget] = useState(() => new URLSearchParams(window.location.search).get('request'));
+  const [reviewTick, setReviewTick] = useState(0);
   const [approvalFilter, setApprovalFilter] = useState(requestedApprovalFilter);
   const mainRef = useRef<HTMLElement>(null);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -144,6 +147,12 @@ export function AdminDashboardView({ onBackToCustomerSite }: { onBackToCustomerS
   function openApproval(item: OutboxNotification) {
     const id = approvalTarget(item);
     if (!canReview || !id) return;
+    if (id.startsWith('center:') && (!roles.includes('super_admin') || staffScoped)) {
+      navigate(id.startsWith('center:ticket:') ? 'support-tickets' : 'finance-overview');
+      setNotificationsOpen(false);
+      live.dismiss();
+      return;
+    }
     live.dismiss();
     setNotificationsOpen(false);
     navigate('approvals', 'all', id);
@@ -153,11 +162,32 @@ export function AdminDashboardView({ onBackToCustomerSite }: { onBackToCustomerS
   const tabs = {
     'overview': () => <AdminOverviewTab onNavigateTab={navigate} supervisor={supervisor} />,
     'stores': () => <AdminStoresTab includeCentral={roles.includes('super_admin')} />,
-    'approvals': () => <AdminApprovalInbox key={target ?? 'list'} requestId={target} refreshKey={live.refreshKey} filter={approvalFilter} onFilterChange={filter => {
-      setTarget(null);
-      window.history.replaceState(window.history.state, '', approvalHref(filter));
-      setApprovalFilter(filter);
-    }} />,
+    'approvals': () => {
+      const center = target?.match(/^center:(challenge|early|withdrawal|ticket|settlement|trust|shipping):(.+)$/);
+      const inbox = (
+        <AdminApprovalInbox
+          key={target ?? 'list'}
+          requestId={target}
+          refreshKey={live.refreshKey}
+          filter={approvalFilter}
+          onDecision={() => setReviewTick(t => t + 1)}
+          onFilterChange={filter => {
+            setTarget(null);
+            window.history.replaceState(window.history.state, '', approvalHref(filter));
+            setApprovalFilter(filter);
+          }}
+        />
+      );
+      return roles.includes('super_admin') && !staffScoped && (!target || center) && approvalFilter === 'all' && !isMockMode()
+        ? <RequestCenter
+            key={target ?? 'all'}
+            initial={center ? { kind: center[1], id: center[2] } : undefined}
+            closeTarget={() => navigate('approvals')}
+            refreshKey={live.refreshKey + ':' + reviewTick}
+            openApproval={id => navigate('approvals', 'all', id)}
+          >{inbox}</RequestCenter>
+        : inbox;
+    },
     'suppliers': () => <AdminSuppliersTab />,
     'catalog': () => <AdminCatalogTab canEdit={roles.includes('super_admin')} />,
     'orders': () => <AdminOrdersTab />,

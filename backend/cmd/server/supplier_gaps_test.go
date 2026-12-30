@@ -225,6 +225,9 @@ CREATE TABLE niches (
 	created_at timestamp with time zone NOT NULL DEFAULT now(),
 	description text,
 	slug character varying(100));
+-- Dropping categories/niches cascades to the topic projection. This fixture
+-- contains only flat, single-category niches.
+CREATE VIEW catalog_topic_matches AS SELECT category_slug AS slug,id AS niche_id FROM niches;
 CREATE TABLE product_niches (
 	product_id VARCHAR(50) NOT NULL,
 	niche_id VARCHAR(50) NOT NULL,
@@ -535,7 +538,9 @@ func TestGenericInboxReviewRoutesProposalsThroughPipeline(t *testing.T) {
 	// property row created, approval flipped, NO product involved.
 	warrantyData := `{"proposed_name":"ویژگی آزمایشی","description":"توضیح کامل ویژگی آزمایشی","warranty_request_id":"wreq-1","supplier_id":"sup-1"}`
 	if _, err := f.db.ExecContext(f.ctx, `
-		INSERT INTO warranty_property_requests (id, supplier_id, proposed_name, description, status)
+		WITH owner AS (INSERT INTO users (mobile,role) VALUES ('09000000123','supplier') RETURNING id)
+        INSERT INTO suppliers(id,owner_user_id,name) SELECT 'sup-1',id,'Fixture' FROM owner;
+        INSERT INTO warranty_property_requests (id, supplier_id, proposed_name, description, status)
 		VALUES ('wreq-1', 'sup-1', 'ویژگی آزمایشی', 'توضیح کامل ویژگی آزمایشی', 'pending')`); err != nil {
 		t.Fatalf("seed warranty request: %v", err)
 	}

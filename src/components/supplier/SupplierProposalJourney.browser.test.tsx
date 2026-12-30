@@ -190,7 +190,7 @@ test('a first proposal survives a niche retry and draft reload, then returns for
     if (path === `/supplier/catalog/review/${proposal.id}/resubmit` && method === 'POST') {
       corrections.push(body);
       state = 'pending';
-      return { body: { success: true } };
+      return { body: { ok: true, id: proposal.id, status: 'pending' } };
     }
   });
   await page.goto(`${base}?section=products&view=propose`);
@@ -469,7 +469,7 @@ test('a rejected legacy price can be corrected using Persian digits and grouping
     } };
     if (path === `/supplier/catalog/review/${proposal.id}/resubmit` && method === 'POST') {
       correction = body;
-      return { body: { success: true } };
+      return { body: { ok: true, id: proposal.id, status: 'pending' } };
     }
   });
   await page.goto(`${base}?section=products&view=needs-correction`);

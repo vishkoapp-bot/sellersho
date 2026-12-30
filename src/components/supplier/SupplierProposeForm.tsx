@@ -303,8 +303,9 @@ async function sendForReview(payload: Record<string, unknown>) {
   const expected = payload.productType === 'simple' && Array.isArray(payload.variants) && payload.variants.length === 1
     ? { ...payload, variants: [{ ...payload.variants[0], variant_name: 'پیش‌فرض' }] }
     : payload;
-  if (Array.isArray(proposals) && proposals.some(row => row.id && row.entity_type === 'proposed_product' &&
-    row.status === 'pending' && (matchesSubmission(payload, row) || (expected !== payload && matchesSubmission(expected, row))))) return;
+  const match = Array.isArray(proposals) && proposals.find(row => row.id?.trim() && row.entity_type === 'proposed_product' &&
+    row.status === 'pending' && (matchesSubmission(payload, row) || (expected !== payload && matchesSubmission(expected, row))));
+  if (match) return match.id;
   if (reserved) throw new Error('این مدل قبلاً ثبت شده است. درخواست قبلی را در بخش «در انتظار بررسی» بررسی کنید.');
   throw new Error('ثبت درخواست تأیید نشد. پیش از ارسال دوباره، بخش «در انتظار بررسی» را بررسی کنید.');
 }
@@ -1055,7 +1056,7 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
     setRequestPending(true);
     try {
       const result = await supplierApi.requestWarranty({ name: warrantyRequestName.trim(), description: description.trim(), images: [firstImage] });
-      if (!result.success) throw new Error('ثبت درخواست گارانتی انجام نشد.');
+      if (result?.success !== true || !result.id?.trim() || result.status !== 'pending') throw new Error('ثبت درخواست گارانتی تأیید نشد.');
       setRequestedWarranty(result.status === 'pending' ? warrantyRequestName.trim() : '');
       success('درخواست گارانتی برای بررسی مدیر ثبت شد.');
       setRequestingWarranty(false);

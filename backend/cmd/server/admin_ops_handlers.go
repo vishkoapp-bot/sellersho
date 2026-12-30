@@ -974,28 +974,48 @@ func handleT01AdminTicketReply(w http.ResponseWriter, r *http.Request, db *sql.D
 		return
 	}
 	defer tx.Rollback()
-	var status string
-	if err := tx.QueryRowContext(ctx, `UPDATE support_tickets SET updated_at=NOW(),
-		status=CASE WHEN status='open' AND NOT $2 THEN 'assigned' ELSE status END
-		WHERE id=$1 AND (NOT $3 OR section='finance') RETURNING status`, ticketID, req.IsInternal, supportStaffFinanceOnly(r)).Scan(&status); err != nil {
+	var status, requester, panel string
+	if err := tx.QueryRowContext(ctx, `SELECT status,coalesce(requester_user_id::text,''),requester_role FROM support_tickets
+ WHERE id=$1 AND (NOT $2 OR section='finance') FOR UPDATE`, ticketID, supportStaffFinanceOnly(r)).Scan(&status, &requester, &panel); err != nil {
 		writeSupportError(w, err)
 		return
 	}
 	message := staffSupportMessage{Body: req.Body, IsInternal: req.IsInternal}
-	if err := tx.QueryRowContext(ctx,
-		`INSERT INTO support_ticket_messages (ticket_id, author_user_id, body, is_internal)
-		VALUES ($1, $2::uuid, $3, $4) RETURNING id,created_at`, ticketID, author, req.Body, req.IsInternal).Scan(&message.ID, &message.CreatedAt); err != nil {
+	messageID := uuid.New()
+	if keys := r.Header.Values("Idempotency-Key"); len(keys) > 0 {
+		key, e := uuid.Parse(keys[0])
+		if len(keys) != 1 || e != nil || key == uuid.Nil {
+			writeSupportError(w, repository.ErrStoreInput)
+			return
+		}
+		messageID = uuid.NewSHA1(uuid.NameSpaceOID, []byte("ticket-reply:"+ticketID+":"+author+":"+key.String()))
+	}
+	err = tx.QueryRowContext(ctx, `INSERT INTO support_ticket_messages(id,ticket_id,author_user_id,body,is_internal)
+ VALUES($1,$2,$3::uuid,$4,$5) ON CONFLICT (id) DO NOTHING RETURNING id,created_at`, messageID, ticketID, author, req.Body, req.IsInternal).Scan(&message.ID, &message.CreatedAt)
+	if err == sql.ErrNoRows {
+		err = tx.QueryRowContext(ctx, `SELECT id,created_at FROM support_ticket_messages WHERE id=$1 AND ticket_id=$2 AND author_user_id=$3::uuid AND body=$4 AND is_internal=$5`, messageID, ticketID, author, req.Body, req.IsInternal).Scan(&message.ID, &message.CreatedAt)
+		if err == sql.ErrNoRows {
+			writeSupportError(w, repository.ErrSupportRequestConflict)
+			return
+		}
+	} else if err == nil {
+		err = tx.QueryRowContext(ctx, `UPDATE support_tickets SET updated_at=NOW(),status=CASE WHEN status='open' AND NOT $2 THEN 'assigned' ELSE status END WHERE id=$1 RETURNING status`, ticketID, req.IsInternal).Scan(&status)
+		if err == nil && !req.IsInternal && requester != "" {
+			if requester == author {
+				err = repository.NotifyCenterReviewers(ctx, tx, "ticket", ticketID, "پاسخ جدید در تیکت")
+			} else {
+				err = repository.NotifyUser(ctx, tx, requester, repository.NotifKindTicketReply, "پاسخ پشتیبانی", "برای مشاهدهٔ پاسخ، تیکت را باز کنید.", map[string]any{"ticket_id": ticketID, "panel": panel, "event": "ticket_reply", "message_id": message.ID})
+			}
+		}
+	}
+	if err != nil {
 		writeInternalError(w, err)
 		return
 	}
-	if err := tx.Commit(); err != nil {
+	if err = tx.Commit(); err != nil {
 		writeInternalError(w, err)
 		return
 	}
-	// P1-11 (best-effort, writer only): ticket reply - the requester
-	// when an admin replied, admins when the requester replied.
-	// Internal notes notify nobody. (The false SMS copy is W3's.)
-	repository.NotifyTicketReply(r.Context(), db, ticketID, author, req.IsInternal, req.Body)
 	t01WriteJSON(w, http.StatusOK, map[string]interface{}{"success": true, "ticketId": ticketID, "status": status, "message": message})
 }
 
@@ -1182,6 +1202,10 @@ func handleT01AdminCustomerWithdrawalReview(w http.ResponseWriter, r *http.Reque
 		// the lifecycle through POST /admin/customer-withdrawals/{id}/
 		// confirm-transfer after verifying the manual transfer reference
 		// (migration 202610200002 §3.4, D32).
+	}
+	if err := repository.NotifyCenterDecision(ctx, tx, "withdrawal", id, req.Status, req.Reason); err != nil {
+		writeInternalError(w, err)
+		return
 	}
 	if err := tx.Commit(); err != nil {
 		writeInternalError(w, err)

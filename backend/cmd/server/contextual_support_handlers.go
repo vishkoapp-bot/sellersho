@@ -71,8 +71,9 @@ func handleAccountSupportTickets(w http.ResponseWriter, r *http.Request, stores 
 			return
 		}
 	}
+	var createdID string
 	if legacySellerPost {
-		if _, err := stores.CreateSupportTicketWithKey(r.Context(), actor, input.SupportReferenceInput, input.Subject, input.Message, requestKey); err != nil {
+		if createdID, err = stores.CreateSupportTicketWithKey(r.Context(), actor, input.SupportReferenceInput, input.Subject, input.Message, requestKey); err != nil {
 			writeSupportError(w, err)
 			return
 		}
@@ -82,7 +83,11 @@ func handleAccountSupportTickets(w http.ResponseWriter, r *http.Request, stores 
 		writeSupportError(w, err)
 		return
 	}
-	t01WriteJSON(w, http.StatusOK, map[string]any{"tickets": page.Items, "nextCursor": page.NextCursor, "hasMore": page.HasMore, "limit": page.Limit})
+	response := map[string]any{"tickets": page.Items, "nextCursor": page.NextCursor, "hasMore": page.HasMore, "limit": page.Limit}
+	if createdID != "" {
+		response["id"] = createdID
+	}
+	t01WriteJSON(w, http.StatusOK, response)
 }
 
 func handleSellerTicketContext(w http.ResponseWriter, r *http.Request, stores *repository.StoreRepository) {
@@ -272,7 +277,7 @@ func handleAdminSupportTicket(w http.ResponseWriter, r *http.Request, db *sql.DB
 			writeSupportError(w, err)
 			return
 		}
-		t01WriteJSON(w, http.StatusOK, map[string]any{"status": status, "updatedAt": updatedAt})
+		t01WriteJSON(w, http.StatusOK, map[string]any{"ticketId": id, "status": status, "updatedAt": updatedAt})
 	default:
 		writeMethodNotAllowed(w)
 	}

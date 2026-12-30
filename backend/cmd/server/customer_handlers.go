@@ -1182,6 +1182,10 @@ func handleT01CustomerWithdrawals(w http.ResponseWriter, r *http.Request, db *sq
 			writeInternalError(w, err)
 			return
 		}
+		if err := repository.NotifyCenterReviewers(ctx, tx, "withdrawal", id, "درخواست برداشت مشتری"); err != nil {
+			writeInternalError(w, err)
+			return
+		}
 		if err := tx.Commit(); err != nil {
 			writeInternalError(w, err)
 			return

@@ -151,8 +151,9 @@ export const AdminStoresListView: React.FC<{ stores: StoreDirectoryRow[]; onProf
 );
 
 export function AdminStoreDirectory({ dropshippersOnly = false, enabled = true }: { dropshippersOnly?: boolean; enabled?: boolean }) {
-  const [input, setInput] = useState('');
-  const [search, setSearch] = useState('');
+  const [target, setTarget] = useState(() => typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('store'));
+  const [input, setInput] = useState(target ?? '');
+  const [search, setSearch] = useState(target ?? '');
   const [status, setStatus] = useState('');
   const [selectedStore, setSelectedStore] = useState<StoreDirectoryRow>();
   useEffect(() => {
@@ -171,6 +172,10 @@ export function AdminStoreDirectory({ dropshippersOnly = false, enabled = true }
     return { items: page.items, nextCursor: page.nextCursor ?? '' };
   }, [dropshippersOnly, enabled, search, status]);
   const list = useCursorList(fetchPage, 'فهرست ویترین‌ها دریافت نشد.');
+  useEffect(() => {
+    const row = target && list.items.find(item => item.slug === target);
+    if (row) { setSelectedStore(row); setTarget(null); }
+  }, [target, list.items]);
   const control = 'min-h-11 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-base text-slate-900 sm:text-sm';
   const button = 'inline-flex min-h-11 items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-sm font-bold text-brand-deep hover:bg-brand-bg disabled:opacity-50';
   if (!enabled) return null;

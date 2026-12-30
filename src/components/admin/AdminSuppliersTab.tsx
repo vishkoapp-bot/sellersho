@@ -819,6 +819,7 @@ export function AdminSuppliersTab() {
     setDetailError(null);
     try {
       const result = await apiRequest<SupplierDetail>('/admin/suppliers/' + encodeURIComponent(supplierId), { auth: true, signal: controller.signal });
+      if (result?.supplier?.id !== supplierId) throw new Error('پرونده با درخواست انتخاب‌شده تطابق ندارد.');
       if (!controller.signal.aborted) setDetail(result);
     } catch (cause) {
       if (!controller.signal.aborted) setDetailError(messageFrom(cause, 'خطا در دریافت جزئیات تأمین‌کننده'));
@@ -827,7 +828,11 @@ export function AdminSuppliersTab() {
     }
   }, []);
 
-  useEffect(() => () => detailRequest.current?.abort(), []);
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get('supplier');
+    if (id) void loadDetail(id);
+    return () => detailRequest.current?.abort();
+  }, [loadDetail]);
 
   const openDetail = (supplier: AdminSupplierRow) => {
     setDetailSupplier(supplier);

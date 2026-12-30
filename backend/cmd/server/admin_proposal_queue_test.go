@@ -108,13 +108,13 @@ func TestProposalCorrectionAndPublicationKeepExactSupplierProduct(t *testing.T) 
 	if err := repo.ResubmitGranularReview(ctx, other.supplier, id, map[string]interface{}{"/title": "Out of scope"}); err == nil {
 		t.Fatal("another supplier could revise this proposal")
 	}
-	if err := repo.ResubmitGranularReview(ctx, owner.supplier, id, map[string]interface{}{"/title": "Audit product"}); err != nil {
-		t.Fatal(err)
+	if err := repo.ResubmitGranularReview(ctx, owner.supplier, id, map[string]interface{}{"/title": "Audit product"}); err != repository.ErrOutstandingCorrections {
+		t.Fatalf("partial correction must be rolled back, got %v", err)
 	}
 	if row := supplierRow(); row["status"] != "rejected" {
 		t.Fatalf("partial correction hid the remaining decision: %#v", row)
 	}
-	if err := repo.ResubmitGranularReview(ctx, owner.supplier, id, map[string]interface{}{"/description": "Corrected description"}); err != nil {
+	if err := repo.ResubmitGranularReview(ctx, owner.supplier, id, map[string]interface{}{"/title": "Audit product", "/description": "Corrected description"}); err != nil {
 		t.Fatal(err)
 	}
 	if row := supplierRow(); row["status"] != "pending" {

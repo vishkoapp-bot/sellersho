@@ -301,11 +301,12 @@ func (r *FinanceRepository) RequestEarlyWithdrawal(ctx context.Context, ownerUse
 	if err := command.recordTx(ctx, tx, out); err != nil {
 		return nil, err
 	}
+	if err := notifyReviewers(ctx, tx, NotifKindPayoutRequested, "درخواست برداشت زودهنگام", map[string]any{"panel": "admin", "center_id": id, "center_kind": "early", "store_id": storeID, "event": "payout_requested", "payout_id": id, "amount": out.GrossAmount}, false); err != nil {
+		return nil, err
+	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
-	// P1-6 (best-effort): early-withdrawal requested - admins.
-	notifyPayoutRequested(ctx, r.db, out.ID, "برداشت زودهنگام", out.GrossAmount, storeID)
 	return &out, nil
 }
 

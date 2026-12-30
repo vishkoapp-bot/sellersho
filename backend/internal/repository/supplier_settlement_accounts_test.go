@@ -45,6 +45,7 @@ func TestSupplierSettlementAccountsKeepWithdrawalDestination(t *testing.T) {
 	opsExec(t, db, string(migration))
 	ctx := context.Background()
 	const supplier = "supplier-bank-profile"
+	opsExec(t, db, `INSERT INTO users(id,mobile,role,is_active) VALUES(gen_random_uuid(),'09000009111','finance',true)`)
 	const other = "bank-profile-other"
 	const shaba = "IR820540102680020817909002"
 	const holder = "Synthetic Account Holder"
@@ -104,6 +105,10 @@ func TestSupplierSettlementAccountsKeepWithdrawalDestination(t *testing.T) {
 		t.Fatalf("withdrawal replay lost its original result: %q, %v", replay, err)
 	}
 	for id, wantHolder := range map[string]string{legacy: "Legacy Account Holder", request: holder} {
+		var notices int
+		if err := db.QueryRow(`SELECT count(*) FROM notification_outbox n JOIN users u ON n.recipient_user_id=u.id WHERE u.mobile='09000009111' AND n.kind='payout_requested' AND n.payload->>'center_kind'='settlement' AND n.payload->>'center_id'=$1`, id).Scan(&notices); err != nil || notices != 1 {
+			t.Fatalf("review notices %d: %v", notices, err)
+		}
 		var gotShaba, gotHolder string
 		if err := db.QueryRow(`SELECT shaba,recipient_name FROM payout_requests WHERE id=$1`, id).Scan(&gotShaba, &gotHolder); err != nil || gotShaba != shaba || gotHolder != wantHolder {
 			t.Fatalf("withdrawal snapshot changed: %v", err)

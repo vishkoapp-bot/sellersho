@@ -3,6 +3,7 @@ import { SupplierProposalPreview } from '../supplier/SupplierProposalPreview';
 import { ProductEditorWorkspace } from '../supplier/ProductEditorWorkspace';
 import { ProposalSelect } from '../supplier/ProposalSelect';
 import { ArrowLeft, ArrowRight, Check, Info, RotateCcw, X } from 'lucide-react';
+import { supplierApi } from '../../services/supplierApi';
 import { ApiError, apiRequest } from '../../services/apiClient';
 import { useToast } from '../../context/ToastContext';
 import type { ProposedProduct } from '../../types';
@@ -902,7 +903,7 @@ export function SupplierGranularFeedback({ proposal, fields: initial, onClose, o
     };
     const submit = async () => { if (structuralError || !Object.keys(changed).length)
         return; setBusy(true); try {
-        await apiRequest(`/supplier/catalog/review/${encodeURIComponent(proposal.id)}/resubmit`, { method: 'POST', auth: true, body: JSON.stringify({ data: changed }) });
+        await supplierApi.resubmitCatalogReview(proposal.id, changed);
         success('اصلاحات برای بازبینی مجدد ارسال شد.');
         onResubmitted?.();
         onClose();

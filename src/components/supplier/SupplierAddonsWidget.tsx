@@ -82,7 +82,7 @@ export const SupplierAddonsWidget: React.FC<{ ownProducts: { id: string; title: 
         if (editing) {
           const res = await supplierApi.updateAddon(editing.id, payload);
           if (res.staged) success('تغییرات ثبت شد؛ پس از تأیید مدیر اعمال می‌شود و تا آن زمان نسخه فعلی فعال می‌ماند.');
-          else success('محصول مکمل ویرایش شد.');
+          else success('درخواست ویرایش محصول مکمل برای بررسی مدیر ثبت شد.');
         } else {
           await supplierApi.createAddon(payload);
           success('محصول مکمل ثبت شد و برای تأیید به مدیر ارسال شد.');
@@ -112,7 +112,7 @@ export const SupplierAddonsWidget: React.FC<{ ownProducts: { id: string; title: 
       if (editing) {
         const res = await supplierApi.updateAddon(editing.id, payload);
         if (res.staged) success('تغییرات ثبت شد؛ پس از تأیید مدیر اعمال می‌شود و تا آن زمان نسخه فعلی فعال می‌ماند.');
-        else success('محصول مکمل ویرایش شد.');
+        else success('درخواست ویرایش محصول مکمل برای بررسی مدیر ثبت شد.');
       } else {
         await supplierApi.createAddon(payload);
         success('محصول مکمل ثبت شد و برای تأیید به مدیر ارسال شد.');

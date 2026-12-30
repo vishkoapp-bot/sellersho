@@ -252,10 +252,14 @@ export const adminApi = {
   },
 
   reviewPriceIncrease: async (id: string, approved: boolean): Promise<{ success: boolean; id: string; status: string }> => {
-    return apiRequest<{ success: boolean; id: string; status: string }>(
+    const result = await apiRequest<{ success: boolean; id: string; status: string }>(
       `/admin/price-increases/${encodeURIComponent(id)}/review`,
       { method: 'POST', auth: true, body: JSON.stringify({ approved }) }
     );
+    if (result?.success !== true || result.id !== id || result.status !== (approved ? 'approved' : 'rejected')) {
+      throw new Error('ثبت تصمیم قیمت تأیید نشد. فهرست را دوباره بررسی کنید.');
+    }
+    return result;
   },
 
   grantPriceException: async (productId: string, exceptionCapPct: number, ticketId?: string): Promise<{ success: boolean }> => {

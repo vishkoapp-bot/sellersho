@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -207,7 +208,14 @@ func handleReviewSettlement(w http.ResponseWriter, r *http.Request, ctx context.
 	var req struct {
 		Reason string `json:"reason"`
 	}
-	_ = json.NewDecoder(r.Body).Decode(&req)
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
+		t01WriteJSON(w, 400, map[string]string{"error": "اطلاعات تصمیم معتبر نیست."})
+		return
+	}
+	req.Reason = strings.TrimSpace(req.Reason)
+	if status == "approved" {
+		req.Reason = ""
+	}
 	operator := "کارشناس مالی"
 	if claims, ok := ctx.Value(userClaimsKey).(*auth.UserClaims); ok && claims != nil {
 		operator = claims.FullName

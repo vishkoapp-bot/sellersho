@@ -736,6 +736,10 @@ func handleT01EarlyWithdrawalReview(w http.ResponseWriter, r *http.Request, db *
 		// is written by the existing transfer-confirmation flow when
 		// finance confirms the manual transfer.
 	}
+	if err := repository.NotifyCenterDecision(ctx, tx, "early", id, req.Status, req.Reason); err != nil {
+		writeInternalError(w, err)
+		return
+	}
 	if err := tx.Commit(); err != nil {
 		writeInternalError(w, err)
 		return

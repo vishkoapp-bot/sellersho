@@ -1,3 +1,4 @@
+import { PlatformLogo } from './common/PlatformLogo';
 import React, { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Bell, ChevronLeft, Heart, LayoutGrid, Package, Search, ShoppingBag, Truck, User, X } from 'lucide-react';
 import { activeStoreSlugOf, expandCategorySlugsWithAncestors, useActiveStoreCategorySlugs, useStore, useStoreManager } from '../context/StoreContext';
@@ -119,7 +120,7 @@ export const Header: React.FC<{ sticky?: boolean }> = ({ sticky = true }) => {
     <header ref={headerRef} className={`central-header ${sticky ? 'central-header--sticky' : ''}`}>
       <div className="central-wrap central-header-main">
         <a className="central-wordmark" href={CENTRAL_SHOP_PATH} onClick={event => followStoreLink(event, () => setActiveView('customer'))}>
-          <span className="central-mark"><ShoppingBag size={22} aria-hidden="true" /></span>
+          <PlatformLogo className="central-mark" />
           <span>سلرشو</span>
         </a>
 

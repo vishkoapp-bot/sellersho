@@ -1,6 +1,7 @@
+import { PlatformLogo } from './PlatformLogo';
 import { useMerchantDigits } from './useMerchantDigits';
 import { useEffect, useState, type ReactNode, type Ref } from 'react';
-import { ArrowRight, ArrowUpLeft, Bell, ChevronDown, ChevronLeft, LayoutGrid, Building2, CircleHelp, ShoppingBag, LogOut, Menu, ShieldCheck, Store, Warehouse } from 'lucide-react';
+import { ArrowRight, ArrowUpLeft, Bell, ChevronDown, ChevronLeft, LayoutGrid, Building2, CircleHelp, LogOut, Menu, ShieldCheck, Store, Warehouse } from 'lucide-react';
 import { useStoreManager } from '../../context/StoreContext';
 import { useVerifiedCapabilities, WorkspaceMenu, workspaceLinks } from './WorkspaceMenu';
 import { SupplierDialog, SupplierDialogHeading } from '../supplier/SupplierDialog';
@@ -91,7 +92,7 @@ export function PanelWorkspace<Section extends string>({
   const shopPanel = id === 'supplier' || id === 'seller';
   const panelHelp = shopPanel && allowed.find(item => item.id === 'support');
   const recent = office?.recent.flatMap(id => allowed.filter(item => item.id === id)) ?? [];
-  const shopBrand = (shopPanel || office) && <span className="merchant-brand"><ShoppingBag size={28} aria-hidden />سلرشو</span>;
+  const shopBrand = (shopPanel || office) && <span className="merchant-brand"><PlatformLogo />سلرشو</span>;
   const mobileSections = shortcuts[id].flatMap(key => allowed.filter(item => item.id === key)).slice(0, 4);
 
   useEffect(() => {
@@ -228,7 +229,7 @@ export function PanelWorkspace<Section extends string>({
       <div className={`mx-auto flex w-full max-w-[1480px] flex-1 flex-col gap-4 px-3.5 pt-4 sm:px-6 lg:flex-row lg:gap-6 lg:pt-6 ${bottomNav ? 'pb-28 lg:pb-8' : 'pb-8'}`}>
         {groups.length > 0 && (
           <aside className="panel-sidebar panel-surface hidden w-[245px] shrink-0 self-start overflow-y-auto overscroll-contain p-2.5 lg:sticky lg:block xl:w-[258px]">
-            {office ? null : shopPanel ? <p className="merchant-identity"><Store size={22} aria-hidden /><bdi>{name}</bdi></p> : <p className="panel-sidebar-title">{merchant && <span className="merchant-logo">سلرشو</span>}پنل {label}</p>}
+            {office ? null : shopPanel ? <p className="merchant-identity"><Store size={22} aria-hidden /><bdi>{name}</bdi></p> : <p className="panel-sidebar-title">{merchant && <span className="merchant-logo inline-flex items-center gap-2"><PlatformLogo />سلرشو</span>}پنل {label}</p>}
             <PanelNavigation groups={groups} current={current} href={href} label={`منوی پنل ${label}`} onNavigate={section => guard(() => onNavigate(section))} />
             {(id === 'seller' || office) && <button type="button" className={office ? 'office-sections' : 'seller-sections'} aria-haspopup="dialog" aria-expanded={menuOpen}
               onClick={() => setMenuOpen(true)}><LayoutGrid aria-hidden size={19} />همه بخش‌ها</button>}

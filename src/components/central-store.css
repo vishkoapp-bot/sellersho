@@ -108,7 +108,7 @@
 .central-header--sticky { position: sticky; top: 0; }
 .central-header-main { display: grid; grid-template-columns: auto minmax(15rem, 1fr) auto; align-items: center; gap: clamp(16px, 4vw, 64px); padding-block: 12px; }
 .central-wordmark { display: inline-flex; align-items: center; gap: 8px; width: fit-content; min-height: var(--shop-tap); font-size: 26px; font-weight: 900; line-height: 1.15; color: inherit; text-decoration: none; }
-.central-mark { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 13px; background: var(--shop-forest, #164638); color: #f9eed5; }
+.central-mark { width: 2.5rem; height: 2.5rem; border-radius: var(--ui-control-radius); }
 .central-header-actions { display: flex; align-items: center; gap: 5px; }
 .central-icon { display: inline-grid; place-items: center; min-width: 44px; min-height: 44px; border-radius: 12px; color: var(--shop-forest, #164638); }
 .central-icon:hover, .central-icon:focus-visible, .central-icon[aria-current="page"] { background: var(--shop-soft); }
@@ -295,7 +295,7 @@
 .central-footer-grid { display: grid; grid-template-columns: 1.35fr 1fr 1fr 1.1fr; gap: clamp(15px, 3vw, 42px); }
 .central-footer-grid h2 { font-size: 16px; font-weight: 850; margin-bottom: 8px; }
 .central-footer-about p { color: #c9dacb; font-size: 14px; line-height: 1.8; margin-top: 10px; max-width: 32ch; }
-.central-footer .central-mark { color: #18382a; background: #efc771; }
+
 .central-footer-grid :is(nav, .central-footer-contact) a { display: flex; align-items: center; gap: 7px; width: fit-content; min-height: 44px; line-height: 1.55; color: #d7e4d6; font-size: 13px; overflow-wrap: anywhere; }
 .central-footer-grid a:hover { color: #f4cf80; }
 .central-footer-bottom { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 24px; padding-top: 10px; border-top: 1px solid #5d7968; color: #d4e0d1; font-size: 12px; }

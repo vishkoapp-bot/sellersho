@@ -113,7 +113,7 @@
 .partner-header nav { min-height:76px; gap:clamp(24px,4.5vw,72px); }
 .partner-header a,.partner-header summary,.partner-foot a { display:inline-flex; align-items:center; gap:8px; min-height:44px; font-size:.875rem; font-weight:700; }
 .partner-campaign .partner-brand { color: var(--partner-ink); font-size:1.56rem; font-weight:900; gap:9px; white-space:nowrap; }
-.partner-header .central-mark { width: 36px; height: 36px; display:grid; place-items:center; background:var(--partner-ink); color:var(--partner-paper); border-radius:10px; }
+.partner-brand .central-mark { width: 2.25rem; height: 2.25rem; border-radius:var(--ui-control-radius); }
 .partner-header nav > :is(.workspace-picker,.workspace-shortcut) { margin-inline-start:auto; }
 .partner-header .workspace-shortcut { white-space:nowrap; }
 .partner-header .workspace-picker[open] > div { z-index:5; }
@@ -468,7 +468,7 @@ body:has(.panel-picture[open]) { overflow:hidden; }
   .partner-header nav { min-height:62px; gap:7px; }
   .partner-header .partner-brand { font-size:1.275rem; gap:6px; }
   .partner-header .central-mark { width:31px; height:31px; border-radius:8px; }
-  .partner-header .central-mark svg { width:18px; }
+
   .partner-header .campaign-menu-toggle { width:41px; margin-inline-start:-8px; }
   .partner-header .campaign-menu-toggle svg { width:22px; }
   .partner-header .workspace-shortcut { padding-inline:10px; min-height:42px; font-size:.83rem; }
@@ -580,7 +580,7 @@ body:has(.panel-picture[open]) { overflow:hidden; }
   .steps-end .partner-cta { padding-inline:10px; }
   .steps-end { gap:8px; }
   .steps-end .partner-link { font-size:.88rem; }
-  .partner-header .central-mark { display:none; }
+  .partner-header .central-mark { width: 1.5rem; height: 1.5rem; }
   .partner-register .partner-cta { padding-inline:10px; }
   .partner-foot a { font-size:.8rem; }
 }

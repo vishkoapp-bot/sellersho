@@ -1,5 +1,6 @@
+import { PlatformLogo } from './common/PlatformLogo';
 import React, { useEffect, useState } from 'react';
-import { ArrowUp, Mail, Phone, Send, ShoppingBag } from 'lucide-react';
+import { ArrowUp, Mail, Phone, Send } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { apiRequest } from '../services/apiClient';
 import { siteContentApi } from '../services/siteContentApi';
@@ -55,7 +56,7 @@ export const Footer: React.FC = () => {
         <div className="central-footer-grid">
           <div className="central-footer-about">
             <a href={CENTRAL_SHOP_PATH} className="central-wordmark" onClick={event => followStoreLink(event, () => setActiveView('customer'))}>
-              <span className="central-mark"><ShoppingBag size={22} aria-hidden="true" /></span><span>سلرشو</span>
+              <PlatformLogo className="central-mark" /><span>سلرشو</span>
             </a>
             <p>{text('footer.about_text', 'خرید آنلاین انواع کالای دیجیتال، مد و لوازم خانگی با مهلت تست و مرجوعی و ارسال به سراسر کشور.')}</p>
           </div>

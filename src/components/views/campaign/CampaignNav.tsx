@@ -1,5 +1,6 @@
+import { PlatformLogo } from '../../common/PlatformLogo';
 import React, { createContext, useContext, useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
-import { ArrowLeft, Menu, ShoppingBag, X } from 'lucide-react';
+import { ArrowLeft, Menu, X } from 'lucide-react';
 import { WorkspaceMenu } from '../../common/WorkspaceMenu';
 import { CENTRAL_SHOP_PATH } from '../../../utils/platformHost';
 import { partnerLink } from '../../../utils/partnerLinks';
@@ -97,7 +98,7 @@ export function CampaignHeader({interactive}:{interactive:boolean}) {
     <a href="#main-content" className="campaign-skip">رفتن به محتوای صفحه</a>
     <nav aria-label="همکاری با سلرشو" className="partner-wrap">
       <a className="partner-brand" href="#partner-top" aria-label="سلرشو، ابتدای صفحه">
-        <span className="central-mark"><ShoppingBag size={21} aria-hidden="true"/></span>سلرشو
+        <PlatformLogo className="central-mark" />سلرشو
       </a>
       {interactive ? <button type="button" className="campaign-menu-toggle" aria-label={open ? 'بستن فهرست' : 'فهرست صفحه'}
         aria-controls="partner-nav" aria-expanded={open} ref={button} onClick={() => setOpen(!open)}>
@@ -173,7 +174,7 @@ export function CloseCampaign({content}:{content?:CampaignContent}) {
     <footer className="partner-foot">
       <div className="partner-wrap campaign-footer-layout">
         <div>
-          <a href="#partner-top" className="partner-brand">سلرشو</a>
+          <a href="#partner-top" className="partner-brand"><PlatformLogo className="central-mark" />سلرشو</a>
           {content?.supportPhone && <a href={'tel:'+content.supportPhone}>پشتیبانی <bdi dir="ltr">{content.supportPhone}</bdi></a>}
           <a href={telegramSupportHref} target="_blank" rel="noopener noreferrer">پشتیبانی تلگرام <bdi dir="ltr">09331796649</bdi></a>
         </div>

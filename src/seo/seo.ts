@@ -56,7 +56,7 @@ export function setDocumentHead(head: Partial<SeoHead> = {}): void {
 }
 
 export const PLATFORM_THEME_COLOR = '#f8f6ef';
-export const PLATFORM_ICON_HREF = '/icon-192.png';
+export const PLATFORM_ICON_HREF = '/icon-192.png?v=gold1';
 
 // Runtime store identity: while a store scope is active, the live
 // tab's theme-color and favicon are the STORE's (template accent and

@@ -41,7 +41,7 @@
   & .panel-heading-group > button svg { width: 21px; height: 21px; }
   & .panel-mark, & .panel-menu-word, & .panel-heading-group button span { display: none; }
   & .merchant-brand { display: flex; align-items: center; gap: .4rem; color: var(--m-forest); font-weight: 900; font-size: 1.4rem; }
-  & .merchant-brand svg { width: 24px; }
+  & .merchant-brand img { inline-size: 2rem; block-size: 2rem; }
   & .office-crumb, & .panel-header-inner > .merchant-brand, & .office-role svg:first-child { display: none; }
   & .office-help { display: grid; place-items: center; width: 44px; border-radius: var(--m-control); }
   & .office-role, & .office-sections, & .office-account {
@@ -124,7 +124,7 @@
     & .panel-heading-group > button:not([aria-haspopup]) { order: 2; }
   }
   @media (width < 23rem) {
-    & .merchant-brand svg { display: none; }
+    & .merchant-brand img { inline-size: 1.5rem; block-size: 1.5rem; }
     & .merchant-brand { font-size: 1.125rem; }
     & .panel-header-inner { padding-inline: .25rem; gap: 0; }
     & .office-role { padding-inline: .25rem; }

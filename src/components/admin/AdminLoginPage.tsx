@@ -1,3 +1,4 @@
+import { PlatformLogo } from '../common/PlatformLogo';
 ﻿import React, { useState } from 'react';
 import { loginOtpInput, otpSendError } from '../auth/loginOtpForm';
 import { LoginOtpTimer, useLoginOtpTimer } from '../auth/LoginOtpTimer';
@@ -121,7 +122,7 @@ export const AdminLoginPage: React.FC<AdminLoginPageProps> = ({ onBackToCustomer
       <div className="max-w-md w-full mx-auto my-8 z-10">
         <div className="bg-slate-900/90 backdrop-blur-xl border border-slate-800 rounded-3xl p-6 md:p-7 shadow-2xl space-y-5">
           <div className="flex justify-center -mb-1">
-            <img src="/static/uploads/logo/logo-icon.png" alt="سلرشو" width={64} height={64} decoding="async" className="w-16 h-16 object-contain" />
+            <PlatformLogo standalone className="size-16 rounded-xl" />
           </div>
           <div className="flex items-center justify-between border-b border-slate-800 pb-4">
             <div>

@@ -23,7 +23,8 @@ for (const direct of [false, true]) test('stock, origin and SKU changes use one 
     if (method === 'PUT') {
       writes.push({ path, body });
       return writes.length === 1 ? { status: 409, body: { error: 'نیاز به بررسی مجدد' } }
-        : { status: 202, body: { status: 'pending', amendmentId: 'pending1' } };
+        : direct ? { status: 202, body: { productId:'p1', status:'pending', amendmentId:'pending1', appliedCount:0, pendingPrices:[] } }
+        : { status: 200, body: { productId:'p1', status:'applied', appliedCount:1, pendingPrices:[] } };
     }
   });
   await page.goto(base + '?section=inbound&view=products');
@@ -50,7 +51,7 @@ for (const direct of [false, true]) test('stock, origin and SKU changes use one 
   assert.equal(writes.length, 0);
   const submit = async () => {
     await page.click('.supply-progress li:last-child button');
-    await clickButton('ارسال برای تأیید سوپرادمین');
+    await clickButton('ذخیرهٔ تغییرات');
   };
   if (direct) {
     await submit();

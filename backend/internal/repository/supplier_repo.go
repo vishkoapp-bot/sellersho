@@ -2643,7 +2643,7 @@ func (r *SupplierRepository) UpdateProductPricing(ctx context.Context, supplierI
 // text UpdateProductPricing produces.
 func (r *SupplierRepository) GetSupplierProductBaseCost(ctx context.Context, supplierID, productID string) (int64, error) {
 	var cost int64
-	err := r.db.QueryRowContext(ctx, `
+	err := productDB(ctx, r.db).QueryRowContext(ctx, `
 		SELECT supplier_base_cost FROM products WHERE id = $1 AND supplier_id = $2
 	`, productID, supplierID).Scan(&cost)
 	if err == sql.ErrNoRows {

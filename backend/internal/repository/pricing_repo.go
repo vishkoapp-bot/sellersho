@@ -946,6 +946,15 @@ type GovernedIncreaseResult struct {
 // the request degrades to the direct-apply path with no row, exactly like
 // a decrease.
 func (r *PricingRepository) ApplyGovernedPriceIncrease(ctx context.Context, supplierID, productID string, newCost int64, reason string) (*GovernedIncreaseResult, error) {
+	if liveEdit(ctx) != nil {
+		tx := ctx.Value(productWriteKey{}).(*sql.Tx)
+		var old int64
+		if err := tx.QueryRowContext(ctx, "SELECT supplier_base_cost FROM products WHERE id=$1 AND supplier_id=$2 FOR UPDATE", productID, supplierID).Scan(&old); err != nil {
+			return nil, err
+		}
+		result, err := applyWindowPrice(ctx, tx, supplierID, productID, "", old, newCost, false)
+		return &result, err
+	}
 	settings, serr := r.GetPlatformPricingSettings(ctx)
 	if serr != nil || settings == nil {
 		settings = pricing.DefaultPlatformPricingSettings()
@@ -1171,9 +1180,13 @@ func (r *PricingRepository) ApplyWorkspaceVariantCost(ctx context.Context, suppl
 }
 
 func (r *PricingRepository) applyGovernedVariantIncrease(ctx context.Context, supplierID, productID, variantID string, newCost int64, clearOnApprove bool, reason string, precondition ...VariantCostPrecondition) (*GovernedIncreaseResult, error) {
-	settings, serr := r.GetPlatformPricingSettings(ctx)
-	if serr != nil || settings == nil {
-		settings = pricing.DefaultPlatformPricingSettings()
+	var settings *pricing.PlatformPricingSettings
+	if liveEdit(ctx) == nil {
+		var serr error
+		settings, serr = r.GetPlatformPricingSettings(ctx)
+		if serr != nil || settings == nil {
+			settings = pricing.DefaultPlatformPricingSettings()
+		}
 	}
 	tx, err := beginProductWrite(ctx, r.db)
 	if err != nil {
@@ -1275,6 +1288,13 @@ func (r *PricingRepository) applyGovernedVariantIncrease(ctx context.Context, su
 		newCost = productCost
 	}
 
+	if liveEdit(ctx) != nil {
+		result, err := applyWindowPrice(ctx, tx, supplierID, productID, variantID, oldCost, newCost, clearOnApprove)
+		if err != nil {
+			return nil, err
+		}
+		return finish(result)
+	}
 	applyDirect := func() (*GovernedIncreaseResult, error) {
 		if clearOnApprove {
 			if _, err := tx.ExecContext(ctx, `UPDATE product_variants SET supplier_base_cost = NULL WHERE id = $1 AND product_id = $2`, variantID, productID); err != nil {
@@ -1468,8 +1488,8 @@ func (r *PricingRepository) ReviewPriceIncrease(ctx context.Context, requestID s
 			// approval lands on the variant, never the product.
 			var productCost int64
 			err = tx.QueryRowContext(ctx, `
-				SELECT supplier_base_cost FROM products WHERE id = $1 FOR UPDATE
-			`, row.ProductID).Scan(&productCost)
+				SELECT supplier_base_cost FROM products WHERE id = $1 AND supplier_id=$2 FOR UPDATE
+			`, row.ProductID, supplierID).Scan(&productCost)
 			if err == sql.ErrNoRows {
 				return nil, ErrPriceIncreaseStaleCost
 			}
@@ -1506,8 +1526,8 @@ func (r *PricingRepository) ReviewPriceIncrease(ctx context.Context, requestID s
 		} else {
 			var current int64
 			err = tx.QueryRowContext(ctx, `
-				SELECT supplier_base_cost FROM products WHERE id = $1 FOR UPDATE
-			`, row.ProductID).Scan(&current)
+				SELECT supplier_base_cost FROM products WHERE id = $1 AND supplier_id=$2 FOR UPDATE
+			`, row.ProductID, supplierID).Scan(&current)
 			if err == sql.ErrNoRows || (err == nil && current != row.OldReference) {
 				return nil, ErrPriceIncreaseStaleCost
 			}
@@ -1535,6 +1555,9 @@ func (r *PricingRepository) ReviewPriceIncrease(ctx context.Context, requestID s
 		auditDetails["clear_on_approve"] = true
 	}
 	if err := insertPricingAuditTx(ctx, tx, "admin:"+adminUserID, action, auditDetails); err != nil {
+		return nil, err
+	}
+	if err := finishWindowReview(ctx, tx, supplierID, row, approve); err != nil {
 		return nil, err
 	}
 	if err := commitProductWrite(ctx, tx); err != nil {

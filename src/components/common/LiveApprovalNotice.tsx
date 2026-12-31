@@ -6,7 +6,7 @@ export function approvalTarget(item: OutboxNotification) {
   const center = item.payload?.center_id;
   const kind = item.payload?.center_kind;
   if ((item.kind === 'approval_requested' || item.kind === 'payout_requested') && typeof center === 'string'
-    && (kind === 'early' || kind === 'ticket' || kind === 'settlement' || kind === 'shipping' || kind === 'trust' || kind === 'challenge' || kind === 'withdrawal') && center.trim()) return 'center:' + kind + ':' + center;
+    && (kind === 'price' || kind === 'early' || kind === 'ticket' || kind === 'settlement' || kind === 'shipping' || kind === 'trust' || kind === 'challenge' || kind === 'withdrawal') && center.trim()) return 'center:' + kind + ':' + center;
   const id = item.payload?.approval_id;
   return (item.kind === 'approval_requested' || item.kind === 'store_change_requested') &&
     typeof id === 'string' && id.trim() ? id : undefined;

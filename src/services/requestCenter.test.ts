@@ -1,7 +1,18 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { centerQuery, decideRequest, initialFilters, readCenter, type RequestSummary } from './requestCenter';
-import { pendingReceipt, supplierApi } from './supplierApi';
+import { editReceiptMessage, pendingReceipt, supplierApi } from './supplierApi';
+
+test('supplier edit distinguishes confirmed live, mixed and pending changes', () => {
+  const live = {productId:'p', status:'applied', appliedCount:1, pendingPrices:[]};
+  assert.match(editReceiptMessage(live,'p'), /اعمال شد/);
+  assert.match(editReceiptMessage({...live,status:'partial',pendingPrices:['request']},'p'), /افزایش قیمت.*سایر تغییرات/);
+  assert.match(editReceiptMessage({...live,status:'pending',appliedCount:0,amendmentId:'a',stockNeedsOrigin:true},'p'), /موجودی و انبار/);
+  for (const bad of [null, {}, { ...live, success:false }, {...live,productId:'another'}, {...live,appliedCount:0},
+    {...live,status:'pending'}, {...live,status:'partial',pendingPrices:['']}, {...live,amendmentId:'a'}]) {
+    assert.throws(() => editReceiptMessage(bad,'p'));
+  }
+});
 import { supportApi } from './supportApi';
 import { adminApi } from './adminApi';
 

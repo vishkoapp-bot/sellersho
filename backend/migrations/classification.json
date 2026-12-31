@@ -3,14 +3,14 @@
  "generated_by": "scripts/release/build_classification.py (MIG-02 step 1). Regenerate: python3 scripts/release/build_classification.py, then python3 scripts/release/generate_classification_md.py.",
  "repo_commit": "92f9cca",
  "counts": {
-  "EXPAND": 127,
+  "EXPAND": 128,
   "BACKFILL": 56,
   "CONTRACT": 63,
   "DESTRUCTIVE": 1,
-  "total": 247
+  "total": 248
  },
  "verdicts": {
-  "compatible": 221,
+  "compatible": 222,
   "tightening": 20,
   "breaking": 6
  },
@@ -7058,6 +7058,35 @@
    "old_binary_write": "Old supplier writers cannot enforce private brands or validated topics.",
    "notes": "Requires an approved forward rollout with legacy product writers drained. Retain the assignment history.",
    "moves_floor": true
+  },
+  {
+   "name": "202701010001_supplier_price_windows.up.sql",
+   "class": "EXPAND",
+   "sha256": "2c05998072948d80e53d64ddaa85bb293239045cc24d531d240470be86bb3507",
+   "has_down_sql": true,
+   "tables": [
+    "supplier_price_windows",
+    "supplier_price_events"
+   ],
+   "operations": [
+    "CREATE TABLE: supplier_price_windows",
+    "CREATE TABLE: supplier_price_events"
+   ],
+   "runtime_ms_disposable": null,
+   "chunked": false,
+   "timeout_lock_seconds": null,
+   "timeout_statement_seconds": null,
+   "post_conditions": [
+    {
+     "sql": "SELECT count(*) FROM information_schema.tables WHERE table_schema=current_schema() AND table_name IN ('supplier_price_windows','supplier_price_events')",
+     "expected": 2
+    }
+   ],
+   "post_condition_status": "verified",
+   "verdict": "compatible",
+   "old_binary_write": "Old writers keep the stricter review path.",
+   "notes": "Additive supplier policy and applied-price history. Retain both tables on application rollback.",
+   "moves_floor": false
   }
  ]
 }

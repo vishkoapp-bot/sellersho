@@ -59,17 +59,12 @@ func TestImportedStockApproval(t *testing.T) {
 			queue := func(quantity int) string {
 				t.Helper()
 				body := fmt.Sprintf(`{"edits":[{"operation":"stock","changes":{"new_stock":%d,"expectedStock":0,"reason":"counted"}}]}`, quantity)
-				r := httptest.NewRequest("PUT", productPrefix+f.product+"/revision", strings.NewReader(body))
-				ctx := context.WithValue(r.Context(), userClaimsKey, &auth.UserClaims{UserID: f.user, Role: "supplier"})
-				w := httptest.NewRecorder()
-				h.productEndpoint("")(w, r.WithContext(context.WithValue(ctx, supplierIDKey, f.supplier)))
-				var p struct {
-					ID string `json:"amendmentId"`
+				// Pre-policy requests still await the original decision.
+				id, err := repo.RequestAmendment(context.Background(), f.supplier, repository.ProductAmendment{Product: f.product, Actor: f.user, Method: "PUT", Action: "existing", Operation: "revision", Changes: json.RawMessage(body)}, h.applyProductChange(""))
+				if err != nil {
+					t.Fatal(err)
 				}
-				if w.Code != 202 || json.Unmarshal(w.Body.Bytes(), &p) != nil || p.ID == "" {
-					t.Fatalf("submit %d %s", w.Code, w.Body.String())
-				}
-				return p.ID
+				return id
 			}
 			review := func(id, status string, want int) {
 				t.Helper()
@@ -117,13 +112,23 @@ func TestImportedStockApproval(t *testing.T) {
 			review(id, "approved", 409)
 			check(tc.activate, 100)
 			if tc.activate {
+				rr := httptest.NewRequest("PUT", productPrefix+f.product+"/revision", strings.NewReader(`{"edits":[{"operation":"stock","changes":{"new_stock":98,"expectedStock":100,"reason":"counted"}}]}`))
+				ctx := context.WithValue(rr.Context(), userClaimsKey, &auth.UserClaims{UserID: f.user, Role: "supplier"})
+				ww := httptest.NewRecorder()
+				h.productEndpoint("")(ww, rr.WithContext(context.WithValue(ctx, supplierIDKey, f.supplier)))
+				if ww.Code != 200 {
+					t.Fatal(ww.Code, ww.Body.String())
+				}
+				check(true, 98)
+			}
+			if tc.activate {
 				ctx := context.Background()
 				catalog := repository.NewCatalogRepository(db)
 				stores := repository.NewStoreRepository(db)
 				w := httptest.NewRecorder()
 				handleProductDetail(w, httptest.NewRequest("GET", "/api/v1/products/"+f.product, nil), ctx, catalog, stores, h.pricingRepo, f.product, repo)
 				var p ProductDetailResponse
-				if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &p) != nil || p.Stock != 100 || !p.IsActive || len(p.Variants) != 1 || p.Variants[0].ID != sku || p.Variants[0].OnDemand {
+				if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &p) != nil || p.Stock != 98 || !p.IsActive || len(p.Variants) != 1 || p.Variants[0].ID != sku || p.Variants[0].OnDemand {
 					t.Fatalf("public detail %d %s", w.Code, w.Body.String())
 				}
 				w = httptest.NewRecorder()
@@ -132,13 +137,13 @@ func TestImportedStockApproval(t *testing.T) {
 				if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &page) != nil {
 					t.Fatalf("catalog %d %s", w.Code, w.Body.String())
 				}
-				if len(page.Items) != 1 || page.Items[0].ID != f.product || page.Items[0].Stock != 100 {
+				if len(page.Items) != 1 || page.Items[0].ID != f.product || page.Items[0].Stock != 98 {
 					t.Fatalf("missing from in-stock list of %d", page.Total)
 				}
 				v := p.Variants[0]
-				for _, qty := range []int{1, 100, 101} {
+				for _, qty := range []int{1, 98, 99} {
 					err := repository.ValidateSKUQuantity(v.InventoryMode, v.IsActive, v.Stock, v.MinCartQty, v.MaxCartQty, qty)
-					if (err == nil) != (qty <= 100) {
+					if (err == nil) != (qty <= 98) {
 						t.Fatalf("purchase %d: %v", qty, err)
 					}
 				}

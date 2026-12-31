@@ -276,10 +276,18 @@ func (r *SupplierRepository) RequestAmendment(ctx context.Context, supplier stri
 		return "", err
 	}
 	defer tx.Rollback()
+	id, err := queueAmendmentTx(ctx, tx, supplier, a, apply)
+	if err != nil {
+		return "", err
+	}
+	return id, tx.Commit()
+}
+
+func queueAmendmentTx(ctx context.Context, tx *sql.Tx, supplier string, a ProductAmendment, apply ApplyAmendment) (string, error) {
 	if a.Actor == "" || supplier == "" {
 		return "", sql.ErrNoRows
 	}
-	if _, err = tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1,0))", "product-amendment:"+supplier+":"+a.Product); err != nil {
+	if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1,0))", "product-amendment:"+supplier+":"+a.Product); err != nil {
 		return "", err
 	}
 	title, err := amendmentBaseline(ctx, tx, supplier, &a)
@@ -321,7 +329,7 @@ func (r *SupplierRepository) RequestAmendment(ctx context.Context, supplier stri
 	if err = notifyApprovalReviewersTx(ctx, tx, id); err != nil {
 		return "", err
 	}
-	return id, tx.Commit()
+	return id, nil
 }
 
 func (r *SupplierRepository) ReviewAmendment(ctx context.Context, id, decision, reason, admin string, apply ApplyAmendment) error {

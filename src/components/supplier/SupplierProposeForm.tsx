@@ -6,7 +6,7 @@ import { ProposalSelect } from './ProposalSelect';
 import { isUploadPath } from '../../services/contentPolicy';
 import { DRAFT_VERSION, proposeDraftKey } from './supplierProposalDraft';
 import React, { useState, useEffect, useId, useRef, useCallback } from 'react';
-import { isAmendment, supplierApi, type SupplierDetails } from '../../services/supplierApi';
+import { editReceiptMessage, supplierApi, type SupplierDetails } from '../../services/supplierApi';
 import { catalogApi, CategoryDto, NicheDto } from '../../services/catalogApi';
 import { suggestCategories, decideAutoApply } from '../../services/categorySuggest';
 import type { SuggestedCategory, SuggestResult } from '../../services/categorySuggest';
@@ -247,7 +247,7 @@ export interface ProposeFormProps {
   warranties: { id: string; name: string }[];
   returnAction?: React.ReactNode;
   edit?: EditTarget;
-  onQueued?: () => void;
+  onQueued?: (message: string) => void;
   supplierId?: string;
   sessionToken?: string;
   onOpenWarehouses?: () => void;
@@ -887,8 +887,8 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
         const receipt = detailsChanged && edits.length === 1
           ? await supplierApi.requestEdit(published.target.product.id, revised)
           : await supplierApi.requestRevision(published.target.product.id, edits);
-        if (!isAmendment(receipt)) throw new Error('رسید درخواست دریافت نشد. بخش «در انتظار بررسی» را ببینید.');
-        onQueued?.();
+        const message = editReceiptMessage(receipt, published.target.product.id);
+        onQueued?.(message);
       } catch (cause) {
         setSubmitError(cause instanceof Error ? cause.message : 'درخواست ویرایش ارسال نشد.');
       } finally { setSaving(false); }
@@ -1194,7 +1194,7 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
       <header className="supply-between proposal-title">
         <div className="merchant-line">
           <h2 tabIndex={-1}>{quickStock ? 'تغییر موجودی' : published ? 'ویرایش کالا' : 'ثبت کالای جدید'}</h2>
-        {published ? <p role="status" className="merchant-meta">{quickStock ? 'تغییرات پس از تأیید اعمال می‌شوند.' : admin ? 'ذخیرهٔ نهایی، تغییرات را مستقیم منتشر می‌کند.' : 'تغییرات پس از تأیید سوپرادمین منتشر می‌شوند.'}</p> : !draftKey ? <p>ذخیرهٔ پیش‌نویس در دسترس نیست.</p> : draftStatus === 'error' ?
+        {published ? <p role="status" className="merchant-meta">{quickStock ? 'موجودی با ذخیره روی سایت اعمال می‌شود.' : admin ? 'ذخیرهٔ نهایی، تغییرات را مستقیم منتشر می‌کند.' : 'موجودی و وضعیت فروش فوری اعمال می‌شوند. مشخصات و افزایش قیمت بالاتر از سقف نیاز به تأیید دارند.'}</p> : !draftKey ? <p>ذخیرهٔ پیش‌نویس در دسترس نیست.</p> : draftStatus === 'error' ?
           <PanelIssue retry={savePendingDraft}>پیش‌نویس در این مرورگر ذخیره نشد.</PanelIssue> :
           <p className="merchant-line merchant-meta" title="ذخیرهٔ محلی در همین مرورگر" role="status">
             {draftStatus === 'saved' && <CheckCheck size={16} aria-hidden />}
@@ -1531,7 +1531,7 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
           </>
         ) : (
           <PanelAction onClick={submit} pending={saving} reason={imageReason || (published && !edits.length && !activeChanged ? 'هنوز تغییری ثبت نکرده‌اید.' : undefined)}>
-            {admin ? 'ذخیره و انتشار تغییرات' : published ? 'ارسال برای تأیید سوپرادمین' : 'فرستادن برای بررسی مدیر'}
+            {admin ? 'ذخیره و انتشار تغییرات' : published ? 'ذخیرهٔ تغییرات' : 'فرستادن برای بررسی مدیر'}
           </PanelAction>
         )}
       </div>

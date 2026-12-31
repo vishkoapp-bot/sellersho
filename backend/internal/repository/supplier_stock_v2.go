@@ -26,6 +26,7 @@ const inactiveImportedDefaultSQL = `v.product_id=p.id AND p.is_active AND p.prod
 	AND v.is_default AND NOT v.is_active AND v.inventory_mode='tracked'
 	AND v.variant_name='پیش‌فرض' AND v.attributes='{}'::jsonb AND v.selection='{}'::jsonb
 	AND v.combination_key IS NULL AND v.supplier_base_cost IS NULL
+	AND NOT EXISTS (SELECT FROM audit_logs WHERE id='sku-switch-'||v.id::text)
 	AND NOT EXISTS (SELECT FROM product_variants sibling WHERE sibling.product_id=p.id AND sibling.id<>v.id)
 	AND EXISTS (SELECT FROM product_external_sources pe
 		JOIN product_variant_external_sources ve ON ve.source=pe.source AND ve.variant_id=v.id

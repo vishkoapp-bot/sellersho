@@ -846,7 +846,7 @@ func (h *SupplierHandlers) HandleUpdatePricing(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	if req.NewSupplierBaseCost <= currentCost {
+	if req.NewSupplierBaseCost <= currentCost && h.pricingRepo == nil {
 		err := h.supplierRepo.UpdateProductPricing(r.Context(), supplierID, productID, req.NewSupplierBaseCost, req.Reason)
 		if err != nil {
 			writeInternalError(w, err)

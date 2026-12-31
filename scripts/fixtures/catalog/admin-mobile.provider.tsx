@@ -35,8 +35,26 @@ Object.assign(window, { adminMobileFixture: {
   get warehouseReturnAddress() { return warehouseReturnAddress; },
 } });
 
+let priceDecision = 'pending';
+let windowRule = {scope:'',days:30,capBps:1000};
 window.fetch = async (input, options) => {
   const { pathname, searchParams } = new URL(String(input), location.href);
+  if (pathname === '/api/v1/admin/price-windows') {
+    if (options?.method === 'PUT') {
+      windowRule = JSON.parse(String(options.body));
+      return Response.json({saved:true,scope:windowRule.scope});
+    }
+    return Response.json({rules:[windowRule],categories:[{id:'cat-test',title:'لوازم خانه'}]});
+  }
+  if (pathname === '/api/v1/admin/supplier-prices') {
+    const row = {id:'PIN-test',product:'محصول آزمایشی',variant:'سبز',supplier:'نمونه',before:10600,after:11200,
+      base:10000,days:30,capBps:1000,status:priceDecision,auto:false,createdAt:'2026-12-01T00:00:00Z'};
+    return Response.json({items:[row],total:1,pending:priceDecision==='pending'?1:0});
+  }
+  if (pathname === '/api/v1/admin/price-increases/PIN-test/review') {
+    priceDecision=JSON.parse(String(options?.body)).approved?'approved':'rejected';
+    return Response.json({id:'PIN-test',success:true,status:priceDecision});
+  }
   if (pathname === '/api/v1/admin/approvals' && searchParams.get('scope') === 'center') {
     const waiting = !centerDecided;
     const created = '2026-11-22T12:00:00Z';

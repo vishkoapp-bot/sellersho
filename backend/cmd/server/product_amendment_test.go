@@ -45,6 +45,15 @@ func TestSupplierAmendments(t *testing.T) {
 	}
 	queue := func(path, body string) string {
 		t.Helper()
+		// Seed outstanding pre-policy approvals directly. They must still be
+		// reviewable but new submissions must not enter this legacy queue.
+		if path == "availability" || path == "stock" || path == "pricing" || strings.HasSuffix(path, "/pricing") || path == "revision" && strings.Contains(body, "/pricing") || path == "revision" && strings.Contains(body, `"pricing"`) {
+			id, err := repo.RequestAmendment(context.Background(), f.supplier, repository.ProductAmendment{Product: f.product, Operation: path, Actor: f.user, Action: productAction("PUT", path), Method: "PUT", Changes: json.RawMessage(body)}, h.applyProductChange(""))
+			if err != nil {
+				t.Fatal(err)
+			}
+			return id
+		}
 		w := call(f.supplier, "PUT", path, body)
 		var p struct {
 			ID string `json:"amendmentId"`

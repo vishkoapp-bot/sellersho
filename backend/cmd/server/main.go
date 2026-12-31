@@ -1393,6 +1393,8 @@ func run(signalCtx context.Context) (result error) {
 	// Gap 11: price-increase governance — admin review queue, per-request
 	// review, and per-product exception grants (migrations 202610310003 +
 	// 202610310006).
+	mux.HandleFunc("/api/v1/admin/supplier-prices", RequireCapabilities(jwtService, "super_admin")(supplierHandlers.handleSupplierPrices))
+	mux.HandleFunc("/api/v1/admin/price-windows", RequireCapabilities(jwtService, "super_admin")(supplierHandlers.handlePriceWindows))
 	mux.HandleFunc("/api/v1/admin/price-increases", RequireRoles(jwtService, "admin")(func(w http.ResponseWriter, r *http.Request) {
 		supplierHandlers.HandleAdminPriceIncreases(w, r)
 	}))

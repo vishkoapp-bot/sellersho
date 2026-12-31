@@ -139,8 +139,10 @@ export const SupplierProductsTab: React.FC<{
     setEdit({ product, correction });
     setShowAddForm(true);
   };
-  const queued = () => {
-    success(pendingAmendmentMessage);
+  const queued = (message = pendingAmendmentMessage) => {
+    success(message);
+    void productsResource.reload();
+    void priceReviews.reload();
     setEdit(null);
     setShowAddForm(false);
     if (returnToInventory && edit) returnToInventory();

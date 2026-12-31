@@ -99,7 +99,7 @@ export function SupplierRevisionFields({ source, prices, uploading, upload, onCh
         <HelpExplainer title="قیمت و موجودی" text="اگر قیمت مدل را خالی بگذارید، قیمت پیشنهادی شما برای آن مدل استفاده می‌شود. موجودی هر مدل را با تعداد نهایی قابل فروش وارد کنید." />
       </legend>
       {!source.target.admin && source.target.canManageStock && <p className="supplier-notice">
-        تعداد نهایی قابل فروش را بنویسید. اگر ۱۲ عدد داشتید و ۴ عدد فروخته‌اید، ۸ را وارد کنید. تغییرات پس از تأیید اعمال می‌شوند.
+        تعداد نهایی قابل فروش را بنویسید. موجودی با ذخیره تغییر می‌کند.
       </p>}
       <div className="supply-pair revision-prices">
         <label className="supply-field">قیمت پیشنهادی شما (تومان)
@@ -149,8 +149,7 @@ export function SupplierRevisionFields({ source, prices, uploading, upload, onCh
           </div>
           <ProductSection compact={!!model && !source.target.admin} title="جزئیات مدل" summary={fa(row.images.length) + ' تصویر'} invalid={!row.name.trim()}>
             {model ? <div className="supply-between">
-              <label className="merchant-line"><input type="checkbox" checked={row.active} disabled={row.isDefault}
-                title={row.isDefault ? 'ابتدا یک مدل دیگر را پیش‌فرض کنید.' : undefined}
+              <label className="merchant-line"><input type="checkbox" checked={row.active}
                 onChange={e => patch({ active: e.target.checked })} />فعال</label>
               <label className="merchant-line">
                 <input type="radio" name="default-model" checked={row.isDefault} disabled={!row.active}

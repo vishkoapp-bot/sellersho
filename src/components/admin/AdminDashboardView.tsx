@@ -19,6 +19,7 @@ import { isMockMode } from '../../services/apiClient';
 import { AdminApprovalInbox } from './AdminApprovalInbox';
 import { AdminSuppliersTab } from './AdminSuppliersTab';
 import { AdminCatalogTab } from './AdminCatalogTab';
+import { SupplierPrices } from './SupplierPrices';
 import { AdminCommissionTab } from './AdminCommissionTab';
 import { PlatformTapinSettings } from './PlatformTapinSettings';
 import { AdminWarehousesTab } from './AdminWarehousesTab';
@@ -142,7 +143,7 @@ export function AdminDashboardView({ onBackToCustomerSite }: { onBackToCustomerS
       warning('این بخش برای حساب شما در دسترس نیست.');
       return;
     }
-    const href = item.id === 'approvals' ? approvalHref(filter) + (requestId ? '&request=' + encodeURIComponent(requestId) : '') : adminSectionHref(item.id);
+    const href = item.id === 'approvals' ? approvalHref(filter) + (requestId ? '&request=' + encodeURIComponent(requestId) : '') : adminSectionHref(item.id) + (item.id === 'supplier-prices' && requestId ? '&price=' + encodeURIComponent(requestId) : '');
     if (href !== window.location.pathname + window.location.search + window.location.hash) {
       pushPanelLocation('admin', href, { activeView: 'admin_panel' });
     }
@@ -162,7 +163,8 @@ export function AdminDashboardView({ onBackToCustomerSite }: { onBackToCustomerS
     }
     live.dismiss();
     setNotificationsOpen(false);
-    navigate('approvals', 'all', id);
+    if (id.startsWith('center:price:')) navigate('supplier-prices', 'all', id.slice('center:price:'.length));
+    else navigate('approvals', 'all', id);
     window.scrollTo({ top: 0, behavior: 'instant' });
   }
 
@@ -198,6 +200,7 @@ export function AdminDashboardView({ onBackToCustomerSite }: { onBackToCustomerS
     'suppliers': () => <AdminSuppliersTab />,
     'catalog': () => <AdminCatalogTab canEdit={roles.includes('super_admin')} />,
     'orders': () => <AdminOrdersTab />,
+    'supplier-prices': () => <SupplierPrices key={target} focus={target ?? undefined} refreshKey={live.refreshKey} />,
     'commission': () => <AdminCommissionTab />,
     'warehouses': () => <>{roles.includes('super_admin') && <PlatformTapinSettings />}<AdminWarehousesTab /></>,
     'historical-reconciliation': () => <HistoricalReconciliationReviewTab enableSpncx={adminSession.role === 'super_admin'} />,

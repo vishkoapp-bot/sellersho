@@ -16,6 +16,7 @@ import (
 )
 
 type stageGalleryKey struct{}
+type liveResponseKey struct{}
 
 var errRevisionInventoryAccess = errors.New("برای اصلاح موجودی، دسترسی مدیریت انبار لازم است.")
 
@@ -98,12 +99,29 @@ func (h *SupplierHandlers) productEndpoint(uploadDir string) http.HandlerFunc {
 		}
 		queue := func(changes []byte) {
 			a := repository.ProductAmendment{Product: product, Operation: op, Method: r.Method, Action: action, Actor: callerUserID(r), Changes: changes, Key: r.Header.Get("Idempotency-Key")}
-			id, err := h.supplierRepo.RequestAmendment(r.Context(), supplier, a, h.applyProductChange(""))
+			// Preserve the stock and price workspace receipts, but only write
+			// them to the HTTP client once the entire edit has committed.
+			var standalone productResponse
+			ctx := r.Context()
+			if op == "stock" || op == "pricing" || strings.HasSuffix(op, "/pricing") {
+				ctx = context.WithValue(ctx, liveResponseKey{}, &standalone)
+			}
+			receipt, err := h.supplierRepo.SubmitSupplierEdit(ctx, supplier, a, h.applyProductChange(""))
 			if err != nil {
 				writeAmendmentError(w, err)
 				return
 			}
-			t01WriteJSON(w, 202, map[string]any{"status": "pending", "amendmentId": id, "pendingReview": true, "message": "درخواست ویرایش برای سوپرادمین ارسال شد. تا تأیید، نسخهٔ فعلی نمایش داده می‌شود."})
+			if standalone.status != 0 {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(standalone.status)
+				w.Write(standalone.Bytes())
+				return
+			}
+			status := http.StatusOK
+			if receipt.Status != "applied" {
+				status = http.StatusAccepted
+			}
+			t01WriteJSON(w, status, receipt)
 		}
 		if r.Method == "POST" && strings.HasSuffix(op, "images") {
 			stage := func(urls []string) { data, _ := json.Marshal(map[string]any{"imageUrls": urls}); queue(data) }
@@ -240,6 +258,18 @@ func (h *SupplierHandlers) applySingleChange(ctx context.Context, supplier strin
 	}
 	if result.status < 200 || result.status >= 300 {
 		return result
+	}
+	if captured, ok := ctx.Value(liveResponseKey{}).(*productResponse); ok {
+		*captured = *result
+	}
+	if result.status == 202 && admin == "" && strings.HasSuffix(a.Operation, "pricing") {
+		var p struct {
+			ID string `json:"requestId"`
+		}
+		if json.Unmarshal(result.Bytes(), &p) != nil || p.ID == "" {
+			return repository.ErrApprovalTargetChanged
+		}
+		repository.RecordPendingEditPrice(ctx, p.ID)
 	}
 	if result.status == 202 && admin != "" {
 		var pending struct {

@@ -520,7 +520,7 @@ test('published product edits and sale suspension await approval and leave the c
   await page.keyboard.press('End');
   await page.keyboard.sendCharacter(' چرمی');
   await page.click('.supply-progress li:last-child button');
-  await clickButton('ارسال برای تأیید سوپرادمین', '.supply-proposal');
+  await clickButton('ذخیرهٔ تغییرات', '.supply-proposal');
   await page.waitForSelector('.supply-proposal', { hidden: true });
   assert.equal((writes[0] as { title: string }).title, productTitle + ' چرمی');
   assert.equal((writes[0] as { barcode: string }).barcode, '000712');
@@ -531,7 +531,7 @@ test('published product edits and sale suspension await approval and leave the c
   assert.doesNotMatch(await page.$eval('.proposal-editor', el => el.textContent ?? ''), /بارکد|000712/);
   await page.click('.proposal-editor input[type=checkbox]');
   await page.click('.supply-progress li:last-child button');
-  await clickButton('ارسال برای تأیید سوپرادمین', '.supply-proposal');
+  await clickButton('ذخیرهٔ تغییرات', '.supply-proposal');
   await page.waitForSelector('.supply-proposal', { hidden: true });
   assert.deepEqual(writes[1], { edits: [{ operation: 'availability', changes: { isActive: false } }] });
   assert.match(await page.$eval('.supply-product', el => el.textContent ?? ''), /تأییدشده/);
@@ -540,7 +540,7 @@ test('published product edits and sale suspension await approval and leave the c
   await page.waitForSelector(titleInput);
   assert.equal(await page.$eval(titleInput, n => (n as HTMLInputElement).value), productTitle + ' چرمی');
   await page.click('.supply-progress li:last-child button');
-  await clickButton('ارسال برای تأیید سوپرادمین', '.supply-proposal');
+  await clickButton('ذخیرهٔ تغییرات', '.supply-proposal');
   await page.waitForSelector('.supply-proposal', { hidden: true });
   assert.equal(writes.length, 3);
   assert.equal((writes[2] as {brand:string}).brand, '');
@@ -616,9 +616,9 @@ for (const sku of [false, true]) test('one revision for price, inventory and mod
   await page.keyboard.sendCharacter('۱');
   await clickButton('ادامه');
   assert.doesNotMatch(await page.$eval('.proposal-editor', el => el.textContent ?? ''), /علت اصلاح موجودی/);
-  await clickButton('ارسال برای تأیید سوپرادمین');
+  await clickButton('ذخیرهٔ تغییرات');
   await page.waitForSelector('.proposal-actions [role=alert]');
-  await clickButton('ارسال برای تأیید سوپرادمین');
+  await clickButton('ذخیرهٔ تغییرات');
   await page.waitForSelector('.supply-proposal', { hidden: true });
   assert.equal(writes.length, 2);
   assert.deepEqual(writes[0], writes[1]);
@@ -748,7 +748,7 @@ test('gallery and model additions and removals submit as one pending revision', 
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
   await page.click('.supply-progress li:last-child button');
   assert.equal(writes.length, 0);
-  await clickButton('ارسال برای تأیید سوپرادمین', '.supply-proposal');
+  await clickButton('ذخیرهٔ تغییرات', '.supply-proposal');
   await page.waitForSelector('.supply-proposal', { hidden: true });
   assert.equal(writes.length, 1);
   const { edits } = writes[0] as { edits: { operation: string; changes: Record<string, unknown> }[] };

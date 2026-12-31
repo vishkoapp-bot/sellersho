@@ -241,6 +241,7 @@ func productGapsTestDB(t *testing.T) *sql.DB {
 		}
 	}
 	for _, stmt := range []string{
+		`CREATE TABLE suppliers (LIKE public.suppliers INCLUDING ALL)`,
 		`CREATE TABLE proposal_field_reviews (LIKE public.proposal_field_reviews INCLUDING ALL)`,
 		`CREATE TABLE proposal_review_history (LIKE public.proposal_review_history INCLUDING ALL)`,
 		`CREATE TABLE supplier_warehouses (LIKE public.supplier_warehouses INCLUDING ALL)`,
@@ -324,12 +325,20 @@ func TestApproveProposalPersistsMeasurementsAttributesVariants(t *testing.T) {
 		]
 	}`)
 
+	var published bool
+	if err := db.QueryRow("SELECT EXISTS(SELECT FROM products WHERE id='prod-gap-1') OR EXISTS(SELECT FROM product_variants WHERE product_id='prod-gap-1')").Scan(&published); err != nil || published {
+		t.Fatal("initial prices must not be published before approval", err)
+	}
 	productID, err := repo.ApproveProposal(ctx, "prop-gap-1", "")
 	if err != nil {
 		t.Fatalf("ApproveProposal: %v", err)
 	}
 	if productID != "prod-gap-1" {
 		t.Fatalf("productID = %q, want prod-gap-1", productID)
+	}
+	var initialCost int64
+	if err := db.QueryRow("SELECT supplier_base_cost FROM products WHERE id=$1", productID).Scan(&initialCost); err != nil || initialCost != 100000 {
+		t.Fatal("initial product cost", initialCost, err)
 	}
 
 	// Gap 8b: measurement columns written, status stays 'unverified'.

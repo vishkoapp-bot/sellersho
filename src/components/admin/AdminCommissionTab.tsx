@@ -55,10 +55,6 @@ export const AdminCommissionTab: React.FC = () => {
   const [loadingPrices, setLoadingPrices] = useState(true);
   const [priceIncreasesError, setPriceIncreasesError] = useState(false);
   const [reviewingId, setReviewingId] = useState<string | null>(null);
-  const [grantProductId, setGrantProductId] = useState('');
-  const [grantCapPct, setGrantCapPct] = useState('');
-  const [grantTicketId, setGrantTicketId] = useState('');
-
   const loadPriceIncreases = async () => {
     setLoadingPrices(true);
     try {
@@ -85,35 +81,6 @@ export const AdminCommissionTab: React.FC = () => {
       error(cause instanceof Error ? cause.message : 'بررسی درخواست انجام نشد.');
     } finally {
       setReviewingId(null);
-    }
-  };
-
-  const handleGrantPriceException = async () => {
-    const cap = Number(grantCapPct);
-    if (!grantProductId.trim() || !Number.isFinite(cap) || cap <= 0) {
-      error('شناسه کالا و سقف استثنا (درصد مثبت) را وارد کن.');
-      return;
-    }
-    try {
-      await adminApi.grantPriceException(grantProductId.trim(), cap, grantTicketId.trim() || undefined);
-      success('استثنای افزایش قیمت برای کالا ثبت شد.');
-      setGrantProductId(''); setGrantCapPct(''); setGrantTicketId('');
-    } catch (cause: unknown) {
-      error(cause instanceof Error ? cause.message : 'ثبت استثنا انجام نشد.');
-    }
-  };
-
-  const handleRevokePriceException = async () => {
-    if (!grantProductId.trim()) {
-      error('برای لغو استثنا، شناسه کالا را وارد کن.');
-      return;
-    }
-    try {
-      await adminApi.revokePriceException(grantProductId.trim());
-      success('استثنای افزایش قیمت کالا لغو شد.');
-      setGrantProductId('');
-    } catch (cause: unknown) {
-      error(cause instanceof Error ? cause.message : 'لغو استثنا انجام نشد.');
     }
   };
 
@@ -322,7 +289,7 @@ export const AdminCommissionTab: React.FC = () => {
           <div className="flex items-center gap-1.5 text-amber-600">
             <TrendingUp className="w-4 h-4"  strokeWidth={1.5}/>
             <h3 className="text-sm font-bold text-slate-800">بررسی افزایش قیمت</h3>
-            <HelpExplainer title="افزایش قیمت تأمین‌کننده" text="افزایش قیمت بیش از سقف مجاز، در دورهٔ قفل قیمت یا برای کالای دارای توافق ثبات قیمت، نیازمند بررسی است. تأیید درخواست قیمت مرجع را تغییر می‌دهد." />
+            <HelpExplainer title="افزایش قیمت تأمین‌کننده" text="افزایش‌های بالاتر از سقف دوره نیازمند تأیید سوپرادمین هستند. برای مشاهدهٔ سوابق و تنظیم قانون هر دسته، بخش تغییرات قیمت تأمین‌کنندگان را باز کنید." />
           </div>
           {!priceIncreasesError && !loadingPrices && <span className="text-sm">
             {toPersianDigits(priceIncreases.length)} در انتظار بررسی
@@ -354,24 +321,6 @@ export const AdminCommissionTab: React.FC = () => {
             ))}
           </div>
         )}
-        <details className="space-y-3 border-t border-slate-200">
-          <summary className="min-h-11 cursor-pointer py-2 text-sm font-bold">ثبت یا لغو استثنای افزایش قیمت</summary>
-          <div className="grid gap-3 text-sm sm:grid-cols-3">
-            <label>شناسه کالا
-              <input type="text" value={grantProductId} onChange={(e) => setGrantProductId(e.target.value)} className="block min-h-11 w-full rounded-lg border p-2 text-base" />
-            </label>
-            <label>سقف استثنا (٪)
-              <input type="number" value={grantCapPct} onChange={(e) => setGrantCapPct(e.target.value)} className="block min-h-11 w-full rounded-lg border p-2 text-base" />
-            </label>
-            <label>شناسه تیکت (اختیاری)
-              <input type="text" value={grantTicketId} onChange={(e) => setGrantTicketId(e.target.value)} className="block min-h-11 w-full rounded-lg border p-2 text-base" />
-            </label>
-          </div>
-          <div className="flex flex-wrap gap-2 text-sm font-bold">
-            <button type="button" onClick={handleGrantPriceException} className="min-h-11 rounded-lg border px-3 hover:bg-brand-soft">ثبت استثنا</button>
-            <button type="button" onClick={handleRevokePriceException} className="min-h-11 rounded-lg px-3 text-rose-800 hover:bg-rose-50">لغو استثنا</button>
-          </div>
-        </details>
       </div>
       {mock ? <>
       {/* Requirement 12: Supplier Promotion Campaigns */}

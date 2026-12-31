@@ -135,7 +135,7 @@ func (r *SupplierRepository) ApplyModelDetails(ctx context.Context, supplier, pr
 		return ErrInvalidApprovalDecision
 	}
 	d.Name = strings.TrimSpace(d.Name)
-	if d.Name == "" || len([]rune(d.Name)) > 100 || d.Active == nil || d.Default && !*d.Active || d.Shipping != "" && !domain.ValidShippingClass(d.Shipping) || d.Tax != "" && !domain.ValidTaxClass(d.Tax) {
+	if d.Name == "" || len([]rune(d.Name)) > 100 || d.Active == nil || d.Shipping != "" && !domain.ValidShippingClass(d.Shipping) || d.Tax != "" && !domain.ValidTaxClass(d.Tax) {
 		return ErrInvalidProductDetails
 	}
 	var wasDefault bool

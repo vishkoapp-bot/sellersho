@@ -8,14 +8,30 @@ const visit = batch8Browser({ entryPoint: 'scripts/fixtures/catalog/admin-mobile
 const sections = adminNavigationFor('super_admin').flatMap(group => group.items);
 test('super admin groups preserve the full menu and warehouse restrictions', () => {
   assert.equal(adminNavigationFor('super_admin').length, 7);
-  assert.equal(sections.length, 36);
-  assert.equal(new Set(sections.map(item => item.id)).size, 36);
+  assert.equal(sections.length, 37);
+  assert.equal(new Set(sections.map(item => item.id)).size, 37);
   const scoped = adminNavigationFor('super_admin', true).flatMap(group => group.items.map(item => item.id));
   assert.deepEqual(sections.filter(item => !scoped.includes(item.id)).map(item => item.id).sort(),
     ['historical-reconciliation', 'operations', 'warehouses']);
 });
 
 const menuButton = 'button[aria-label="باز کردن منوی پنل"]';
+test('supplier price rules and cumulative approval fit mobile', { timeout: 60000 }, () =>
+  visit('/admin?admin=super&section=supplier-prices', 390, async page => {
+    await waitText(page,'بالاتر از سقف');
+    await page.$eval('#admin-main fieldset', el=>el.closest('details')!.querySelector('summary')!.click());
+    await page.select('#admin-main fieldset select','cat-test');
+    await fillInput(page,'#admin-main input[inputmode=numeric]','۱۴');
+    await fillInput(page,'#admin-main input[inputmode=decimal]','٧٫٥');
+    assert.equal(await page.$eval('#admin-main fieldset select',el=>(el as HTMLSelectElement).value),'cat-test');
+    await clickText(page,'ذخیره برای این دسته');
+    await waitText(page,'سقف جدید ذخیره شد');
+    assert.equal(await hasOverflow(page),false);
+    await clickText(page,'تأیید و اعمال');
+    await waitText(page,'قیمت تأیید و اعمال شد');
+    await waitText(page,'تأیید مدیر');
+    assert.equal(await hasOverflow(page),false);
+  }));
 const fixtureReference = 'FIXTURE-REFERENCE-' + '7'.repeat(90);
 
 const hasOverflow = (page: Page) => page.evaluate(() => {

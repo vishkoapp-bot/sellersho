@@ -34,6 +34,7 @@ const groups = [
       keywords: 'تغییرات فروشگاه فروشگاه‌ها و محتوای سایت ویرایش نام ویترین آدرس نشانی نامک دامنه دراپ شیپر فروشنده پذیرش رد تایید' },
   ] },
   { id: 'commerce', label: 'کالا، تأمین و سفارش', icon: Package, items: [
+    { id: 'supplier-prices', label: 'تغییرات قیمت تأمین‌کنندگان', icon: BadgePercent, roles: supervisors },
     { id: 'catalog', label: 'بررسی کالاها', icon: Package, roles: administrators },
     { id: 'suppliers', label: 'تأمین‌کنندگان', icon: Building2, roles: administrators },
     { id: 'orders', label: 'رهگیری سفارش‌ها', icon: Truck, roles: administrators },
@@ -110,7 +111,7 @@ export function adminSectionAllowed(item: RoleItem<AdminSection>, roles: readonl
 // Preserve the same section identifiers and role checks in both menus.
 const superGroups = [
   { id: 'home', label: 'پیشخوان و تأییدها', icon: LayoutDashboard, sections: ['overview', 'approvals'] },
-  { id: 'supply', label: 'کالا و تأمین', icon: Package, sections: ['catalog', 'suppliers', 'warehouses', 'historical-reconciliation', 'storage-fee-settings', 'spncx-backfill'] },
+  { id: 'supply', label: 'کالا و تأمین', icon: Package, sections: ['catalog', 'supplier-prices', 'suppliers', 'warehouses', 'historical-reconciliation', 'storage-fee-settings', 'spncx-backfill'] },
   { id: 'shipping', label: 'سفارش و ارسال', icon: Truck, sections: ['orders', 'support-returns', 'support-disputes', 'shipping-settings'] },
   { id: 'stores', label: 'فروشگاه و محتوا', icon: Store, sections: ['stores', 'homepage', 'banners', 'site-content', 'reviews'] },
   { id: 'finance', label: 'مالی', icon: Receipt, sections: ['finance-overview', 'finance-pending-payments', 'finance-reconciliation', 'finance-callback-retries', 'finance-payouts', 'finance-adjustments', 'commission', 'settlement-settings'] },

@@ -369,6 +369,24 @@ export interface SupplierDetails {
 }
 
 export const pendingAmendmentMessage = 'درخواست ویرایش برای سوپرادمین ارسال شد. تغییر پس از تأیید منتشر می‌شود.';
+
+export function editReceiptMessage(value: unknown, productId: string): string {
+  const row = value as { productId?: string; status?: string; appliedCount?: number; pendingPrices?: unknown; amendmentId?: string; stockNeedsOrigin?: boolean; ok?: boolean; success?: boolean } | null;
+  if (row?.ok === false || row?.success === false) throw new Error('ذخیرهٔ تغییرات تأیید نشد.');
+  if (row?.productId === productId && Array.isArray(row.pendingPrices) && (row.appliedCount ?? -1) >= 0 &&
+      (row.amendmentId === undefined || (typeof row.amendmentId === 'string' && row.amendmentId.trim())) &&
+      (!row.stockNeedsOrigin || row.amendmentId) &&
+      row.pendingPrices.every(id => typeof id === 'string' && id.trim()) && Number.isInteger(row.appliedCount)) {
+    const applied = (row.appliedCount ?? 0) > 0;
+    const pending = [row.amendmentId && (row.stockNeedsOrigin ? 'موجودی و انبار مبدأ' : 'مشخصات'), row.pendingPrices.length > 0 && 'افزایش قیمت'].filter(Boolean).join(' و ');
+    if (row.status === 'applied' && applied && !pending) return 'تغییرات روی سایت اعمال شد.';
+    if (pending && row.status === (applied ? 'partial' : 'pending')) {
+      return pending + ' برای تأیید مدیر ارسال شد.' + (applied ? ' سایر تغییرات اعمال شدند.' : '');
+    }
+  }
+  if (row?.productId === undefined && row?.appliedCount === undefined && row?.pendingPrices === undefined && isAmendment(value)) return pendingAmendmentMessage;
+  throw new Error('رسید ذخیره دریافت نشد. پیش از تلاش دوباره، وضعیت کالا را بررسی کنید.');
+}
 export function pendingReceipt(value: unknown, expectedId?: string) {
   const row = value as { id?: unknown; status?: unknown; ok?: unknown; success?: unknown } | null;
   if (typeof row?.id !== 'string' || !row.id.trim() || row.status !== 'pending' || row.ok === false || row.success === false

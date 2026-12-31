@@ -29,7 +29,7 @@ const fields: Record<string, string> = {
   variant: 'تنوع', price: 'قیمت پیشنهادی', branch: 'نوع چالش', previous: 'مقدار قبلی', proposed: 'پیشنهاد', quantity: 'تعداد',
 };
 const sections: Partial<Record<string, AdminSection>> = {
-  settlement: 'finance-payouts', shipping: 'suppliers', trust: 'stores', price: 'commission', ticket: 'support-tickets',
+  settlement: 'finance-payouts', shipping: 'suppliers', trust: 'stores', price: 'supplier-prices', ticket: 'support-tickets',
   dispute: 'support-disputes', return: 'support-returns', back: 'operations', recall: 'operations', inbound: 'operations',
   qc: 'operations', review: 'reviews', report: 'reviews', partner: 'partner-campaign', supplier: 'suppliers', payment: 'finance-pending-payments',
 };
@@ -163,7 +163,7 @@ export function RequestCenter({initial, closeTarget, refreshKey, openApproval, c
           {page?.items.map(row => {
             const id = keyFor(row);
             const section = row.kind === 'settlement' && row.waiting ? undefined : sections[row.kind];
-            const destination = row.kind === 'ticket' ? ['ticket',row.id]
+            const destination = row.kind === 'price' ? ['price',row.id] : row.kind === 'ticket' ? ['ticket',row.id]
               : row.kind === 'return' ? ['return',row.id]
               : row.kind === 'supplier' ? ['supplier',row.id]
               : row.kind === 'shipping' ? ['supplier',row.detail?.supplierId]

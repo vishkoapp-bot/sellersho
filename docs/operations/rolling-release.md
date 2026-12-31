@@ -158,3 +158,33 @@ unguarded writers or overwrite accepted traffic with a backup. Bring up the
 reviewed candidate or a compatible successor privately, verify the release,
 then hand off and drain the spare. Check identity, readiness, assets and
 catalog counts read-only.
+
+## Supplier stock and cumulative price windows
+
+The one-time plan advances from `ddc8cc342ae753eb1fbf340b0154b58bc8870294`
+to `165080e14f50cf858aa7b5edf71115596ec1e959`. Use the direct child on
+main for release tools only. Build the pinned Linux binaries with their
+individual contract hashes as in the store link rehearsal. Run
+`python scripts/rehearse_store_link.py --supplier-prices <binary-directory>`
+with default idle timers. Check restored rows, migration lock contention,
+retry, candidate rejection, in-flight synthetic requests and cold recovery
+with the test rule and price event present. Report results and gaps first.
+
+After separate production approval run
+`./deploy.ps1 -BuildOnServer -PrimaryHost sellersho.com -SupplierPricesCommit 165080e14f50cf858aa7b5edf71115596ec1e959`.
+Require verified backup, capacity and ledger checks. Only
+`202701010001_supplier_price_windows.up.sql` may run. This creates empty
+tables and indexes without rewriting product prices or prior decisions.
+The runner uses a 2 s singleton wait, 100 ms migration lock wait,
+3 s statement limit and 15 s deadline. The previous application continues
+to queue supplier edits until traffic switches. Refresh previously opened
+tabs for the new immediate and mixed edit receipts.
+
+Keep the additive schema, SQL file and ledger on recovery. Inspect any
+ambiguous commit against the pinned checksum before restarting an upstream.
+Before exposure the previous application can continue serving. From the
+first attempt to expose the candidate, retain both pairs on failure, inspect
+actual Caddy routes and recover forward with the candidate or a compatible
+successor. Never run the down SQL or overwrite new decisions with a dump.
+Check public HTTPS, readiness, release identity, old and new assets,
+history, table shape and index validity with read-only probes.

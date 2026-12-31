@@ -571,9 +571,10 @@ amendment_plan = os.environ.get('SELLERSHO_AMENDMENT_PLAN', '')
 warehouse_plan = os.environ.get('SELLERSHO_WAREHOUSE_TAPIN_PLAN', '')
 pickup_plan = os.environ.get('SELLERSHO_PICKUP_PARCELS_PLAN', '')
 catalog_plan = os.environ.get('SELLERSHO_CATALOG_TOPICS_PLAN', '')
-if sum(map(bool, (plan, amendment_plan, warehouse_plan, pickup_plan, catalog_plan))) > 1:
+prices_plan = os.environ.get('SELLERSHO_SUPPLIER_PRICES_PLAN', '')
+if sum(map(bool, (prices_plan, plan, amendment_plan, warehouse_plan, pickup_plan, catalog_plan))) > 1:
     raise SystemExit('Conflicting expansion plans')
-plan = plan or amendment_plan or warehouse_plan or pickup_plan or catalog_plan
+plan = prices_plan or plan or amendment_plan or warehouse_plan or pickup_plan or catalog_plan
 ordinary_rolling = os.environ.get('SELLERSHO_ROLLING') == '1'
 if plan and (ordinary_rolling or sys.argv[3] != '0'):
     raise SystemExit('Conflicting deployment modes')
@@ -590,7 +591,9 @@ if rolling:
     guarded = set(run('git', '-C', str(root), 'diff', '--name-only', active_revision, commit,
                       '--', *guarded_paths, capture=True).splitlines())
     if plan:
-        if catalog_plan:
+        if prices_plan:
+            import deploy_supplier_prices as link_plan
+        elif catalog_plan:
             import deploy_catalog_topics as link_plan
         elif pickup_plan:
             import deploy_pickup_parcels as link_plan
@@ -641,9 +644,10 @@ if rolling:
             raise SystemExit('Expansion requires the existing primary site')
         primary_host_overridden = False
         bridge.contract = link_plan.CONTRACT
-        bridge.forward_only = bool(pickup_plan or catalog_plan)
-        if catalog_plan:
+        bridge.forward_only = bool(pickup_plan or catalog_plan or prices_plan)
+        if catalog_plan or prices_plan:
             bridge.release_contracts = {link_plan.BASE: link_plan.BASE_CONTRACT, commit: link_plan.CONTRACT}
+        if catalog_plan:
             bridge.configure_spare = link_plan.guard
     bridge.verify(active_revision)
 # Let Compose read the optional Post credentials from the restricted .env
@@ -1686,6 +1690,8 @@ except Exception as deploy_error:
         # DDL may commit before delivery of the runner response. Keep the protected
         # spare and the candidate. Never put old writers back on the new schema.
         raise RuntimeError('Catalog transition requires forward repair. Preserve both pairs and inspect routing.') from deploy_error
+    if prices_plan and bridge.exposed:
+        raise RuntimeError('Live price decisions may exist. Keep routing and repair forward.') from deploy_error
     if pickup_plan and bridge.exposed:
         raise RuntimeError('Candidate may have accepted parcels. Keep routing and repair forward.') from deploy_error
     if rolling and bridge.unsafe:

@@ -18,7 +18,11 @@ import deploy_rolling as rolling
 warehouse = '--warehouse-tapin' in sys.argv
 pickups = '--pickup-parcels' in sys.argv
 catalog = '--catalog-topics' in sys.argv
-if catalog:
+prices = '--supplier-prices' in sys.argv
+if prices:
+    import deploy_supplier_prices as plan
+    sys.argv.remove('--supplier-prices')
+elif catalog:
     import deploy_catalog_topics as plan
     sys.argv.remove('--catalog-topics')
 elif pickups:
@@ -79,8 +83,11 @@ class PrivateBridge(rolling.RollingBridge):
 
 def exercise(d, binaries):
     global FINGERPRINT
-    if amendments or warehouse or pickups or catalog:
+    if amendments or warehouse or pickups or catalog or prices:
         FINGERPRINT = FINGERPRINT.replace(",'store_link_shares'", "")
+    if prices:
+        FINGERPRINT = FINGERPRINT.replace("'schema_migrations'",
+            "'schema_migrations','supplier_price_events','supplier_price_windows'")
     if catalog:
         FINGERPRINT = FINGERPRINT.replace("'schema_migrations'",
             "'schema_migrations','catalog_topic_history','niche_category_roots','supplier_brand_requests','niches','product_niches'")
@@ -95,7 +102,7 @@ def exercise(d, binaries):
         ).replace("r.tablename,r.tablename);", "r.tablename,r.tablename,r.tablename,r.tablename);")
     key = 'roll' + secrets.token_hex(7)
     git = lambda *args: run('git', '-C', str(ROOT), *args)
-    head = plan.PANEL if amendments or warehouse or pickups or catalog else git('rev-parse', 'HEAD')
+    head = plan.PANEL if amendments or warehouse or pickups or catalog or prices else git('rev-parse', 'HEAD')
     release = d / 'release'
     live = d / 'old/backend/migrations'
     for revision, target in [(plan.BASE, d / 'old'), (head, release)]:
@@ -236,8 +243,8 @@ def exercise(d, binaries):
         bridge = PrivateBridge(run, inspect, d, edge, plan.BASE, 'example.test')
         bridge.network = key + '_default'
         bridge.contract = plan.CONTRACT
-        bridge.forward_only = pickups or catalog
-        if catalog:
+        bridge.forward_only = pickups or catalog or prices
+        if catalog or prices:
             bridge.release_contracts = {plan.BASE: plan.BASE_CONTRACT, head: plan.CONTRACT}
         bridge.frontend, bridge.backend = 'spare-ui', 'spare'
         bridge.original = json.loads(run('docker', 'exec', '-i', edge, 'caddy', 'adapt',
@@ -309,19 +316,35 @@ def exercise(d, binaries):
             handoff(1, bridge.switch, 'orders', plan.BASE)
             check_guard(True)
         locked = 'supplier_shipments' if pickups else 'supplier_warehouses' if warehouse else ('pending_approvals' if amendments or catalog else 'stores')
-        lock = sp.Popen(['docker', 'exec', pg, 'psql', '-U', 'drup_admin', '-d', 'drup_db', '-c',
-                         f'BEGIN; LOCK TABLE {locked} IN ROW EXCLUSIVE MODE; SELECT pg_sleep(7); COMMIT'],
-                        stdout=sp.DEVNULL, stderr=sp.DEVNULL)
-        eventually(lambda: scalar(f"SELECT count(*) FROM pg_locks WHERE relation='{locked}'::regclass "
-                                  "AND mode='RowExclusiveLock' AND granted") == '1', 5)
-        try:
-            expand([plan.NAME])
-        except sp.CalledProcessError as exc:
-            assert 'lock timeout' in exc.stderr.lower() and lock.poll() is None
-        else:
-            raise AssertionError('migration was not blocked by writer')
+        block = f'LOCK TABLE {locked} IN ROW EXCLUSIVE MODE'
+        held = f"relation='{locked}'::regclass AND mode='RowExclusiveLock'"
+        if prices:
+            # New tables do not lock existing product rows. Exercise contention
+            # on the canonical migration runner's singleton lock instead.
+            key_id = 0x53454c4c45524d
+            block = f'SELECT pg_advisory_xact_lock({key_id})'
+            held = f"locktype='advisory' AND classid={key_id >> 32} AND objid={key_id & 0xffffffff}"
+        client = ['docker', 'exec', '-i', pg, 'psql', '-X', '-v', 'ON_ERROR_STOP=1',
+                  '-U', 'drup_admin', '-d', 'drup_db']
+        # Hold the lock until the migrator actually exits. Windows file staging
+        # can consume a fixed sleep before the runner even starts.
+        with sp.Popen(client, stdin=sp.PIPE, stdout=sp.DEVNULL, stderr=sp.DEVNULL, text=True) as lock:
+            lock.stdin.write(f"BEGIN; SET LOCAL idle_in_transaction_session_timeout='100s'; {block};\n")
+            lock.stdin.flush()
+            eventually(lambda: scalar(f"SELECT count(*) FROM pg_locks WHERE {held} AND granted") == '1', 8)
+            try:
+                expand([plan.NAME])
+            except sp.CalledProcessError as exc:
+                message = exc.stderr.lower()
+                expected = ('singleton lock' in message and ('timeout' in message or
+                            'deadline exceeded' in message)) if prices else 'lock timeout' in message
+                assert expected and lock.poll() is None
+            else:
+                raise AssertionError('migration was not blocked by writer')
+            lock.stdin.write("ROLLBACK;\n")
+            lock.stdin.close()
         assert initial == history() and not (live / plan.NAME).exists()
-        assert scalar(plan.BEFORE if amendments or warehouse or pickups or catalog else "SELECT to_regclass('public.store_link_shares') IS NULL") == 't'
+        assert scalar(plan.BEFORE if amendments or warehouse or pickups or catalog or prices else "SELECT to_regclass('public.store_link_shares') IS NULL") == 't'
         bridge.verify(plan.BASE)
         assert lock.wait(timeout=12) == 0
         print('Contended DDL aborted safely', flush=True)
@@ -376,12 +399,18 @@ def exercise(d, binaries):
         print('Rejected wrong revision and offline candidate', flush=True)
         handoff(2, lambda: bridge.restore(head), 'spare-orders', head)
         # A forward-only floor requires the new binary on both pairs for recovery.
-        if pickups or catalog:
+        if pickups or catalog or prices:
             assert bridge.exposed
             if catalog:
                 check_guard(False)
                 (d / 'spare-ui.conf').write_text(healthy.replace('http://backend:', 'http://spare:').replace(
                     'http://orders:', 'http://spare-orders:'), encoding='utf8')
+            elif prices:
+                assert scalar("SELECT count(*) FROM supplier_price_windows") == '0'
+                assert scalar("SELECT count(*) FROM supplier_price_events") == '0'
+                scalar("""INSERT INTO supplier_price_windows VALUES ('',30,1000,'synthetic',now());
+                          INSERT INTO supplier_price_events(supplier_id,product_id,old_cost,new_cost,
+                          base_cost,days,cap_bps,applied_at) VALUES ('test','test',100,106,100,30,1000,now())""")
             else:
                 assert scalar(plan.UNASSIGNED) == 't'
             services['spare'] = backend('new')
@@ -403,9 +432,9 @@ def exercise(d, binaries):
             share = scalar("""INSERT INTO store_link_shares(store_id)
                           SELECT id FROM stores ORDER BY id LIMIT 1 RETURNING store_id""")
         assert share
-        recovery = head if pickups or catalog else plan.BASE
+        recovery = head if pickups or catalog or prices else plan.BASE
         handoff(3, bridge.switch, 'orders', recovery)
-        recreate('new' if pickups or catalog else 'old')
+        recreate('new' if pickups or catalog or prices else 'old')
         handoff(4, lambda: bridge.restore(recovery), 'spare-orders', recovery)
         post('payment/callback', 4)
         post('payment/callback', 4)
@@ -420,6 +449,9 @@ def exercise(d, binaries):
             check_guard(False)
             assert scalar(plan.COVERAGE) == 't'
             assert scalar("SELECT count(*) FROM product_niches WHERE product_id='synth-topic'") == '1'
+        elif prices:
+            assert scalar("SELECT count(*) FROM supplier_price_windows WHERE days=30 AND cap_bps=1000") == '1'
+            assert scalar("SELECT count(*) FROM supplier_price_events WHERE new_cost=106 AND applied_at IS NOT NULL") == '1'
         elif pickups:
             assert scalar(plan.UNASSIGNED) == 't'
         elif warehouse:

@@ -11,6 +11,7 @@ param(
     [string]$WarehouseTapinCommit = '',
     [string]$PickupParcelsCommit = '',
     [string]$CatalogTopicsCommit = '',
+    [string]$SupplierPricesCommit = '',
     [switch]$AllowServiceRestart
 )
 $ErrorActionPreference = 'Stop'
@@ -118,6 +119,23 @@ if ($CatalogTopicsCommit) {
     $prepareRunner = @"
 set -o pipefail
 runner=`$(mktemp -d /opt/drup/.catalog-topics-tools.XXXXXXXX)
+trap 'rm -rf -- "`$runner"' EXIT
+git -C '$Target' archive '$toolsCommit' scripts | tar -xf - -C "`$runner"
+"@
+}
+if ($SupplierPricesCommit) {
+    if ($CatalogTopicsCommit -or $PickupParcelsCommit -or $WarehouseTapinCommit -or $ProductAmendmentCommit -or $SupplierPricesCommit -cne '165080e14f50cf858aa7b5edf71115596ec1e959' -or
+        $branch -cne 'main' -or $StoreLinkExpansionCommit -or !$BuildOnServer -or $AllowServiceRestart -or
+        $EnableSSL -or $MoveXray443 -or $RequirePrimaryHTTPS -or $SshHost -cne 'sellersho-newserver' -or
+        $PrimaryHost -cne 'sellersho.com' -or (Run-Git -GitArgs @('rev-parse','HEAD^')) -cne $SupplierPricesCommit) {
+        throw 'Supplier prices release requires the approved application and its release tools on main.'
+    }
+    $commit = $SupplierPricesCommit
+    $releaseMode = "SELLERSHO_SUPPLIER_PRICES_PLAN='$commit' "
+    $runnerRoot = '$runner'
+    $prepareRunner = @"
+set -o pipefail
+runner=`$(mktemp -d /opt/drup/.supplier-prices-tools.XXXXXXXX)
 trap 'rm -rf -- "`$runner"' EXIT
 git -C '$Target' archive '$toolsCommit' scripts | tar -xf - -C "`$runner"
 "@

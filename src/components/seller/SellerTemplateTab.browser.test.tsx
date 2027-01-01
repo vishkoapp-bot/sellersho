@@ -98,7 +98,7 @@ test('desktop edits preview an uploaded logo at both device sizes before a singl
     assert.equal(await page.evaluate(() => (window as any).batch8Fixture.publishedAppearance.templateConfig.custom.logo), '/static/uploads/stores/fixture-upload.webp');
   }));
 
-test('upload-only hero image can be changed and deleted without publishing or writing contact fields', () =>
+test('removing the uploaded hero restores the Modern default without publishing or writing contact fields', () =>
   visit('/?panel=seller&tab=template&seller&template=modern&appearance-fixture&store-contact', 390, async page => {
     await page.waitForSelector('button[aria-label="ویرایش بنر اصلی"]');
     await page.$eval('button[aria-label="ویرایش بنر اصلی"]', button => button.scrollIntoView({ block: 'center', behavior: 'instant' }));
@@ -108,11 +108,12 @@ test('upload-only hero image can be changed and deleted without publishing or wr
     assert.equal(await page.$('input[type="url"], input[type="tel"]'), null);
     await imageInput.uploadFile('public/templates/fashion/hero.webp');
     const image = 'img[alt="پیش‌نمایش تصویر بنر اصلی"]';
-    await page.waitForFunction(selector => (document.querySelector<HTMLImageElement>(selector)?.naturalWidth ?? 0) > 0, {}, image);
+    await page.waitForSelector(image + '[src="/static/uploads/stores/fixture-upload.webp"]');
     assert.equal(await page.$eval(image, node => node.getAttribute('src')), '/static/uploads/stores/fixture-upload.webp');
     await waitText(page, 'تغییر تصویر');
     await page.click('button[aria-label="حذف تصویر بنر اصلی"]');
-    assert.equal(await page.$(image), null);
+    await page.waitForSelector(image + '[src="/templates/modern/hero.webp"]');
+    assert.equal(await page.$('button[aria-label="حذف تصویر بنر اصلی"]'), null);
     for (const section of ['نوار اعتماد', 'نظرات مشتریان', 'پرسش‌های متداول', 'درباره فروشگاه']) {
       const selector = 'button[aria-label="ویرایش ' + section + '"]';
       await page.$eval(selector, button => button.scrollIntoView({ block: 'center', behavior: 'instant' }));
@@ -125,4 +126,28 @@ test('upload-only hero image can be changed and deleted without publishing or wr
     }
     assert.doesNotMatch(await page.$eval('main', node => node.innerText), /اینستاگرام فروشگاه|شماره تماس فروشگاه|نشانی تصویر/);
     assert.equal(await page.evaluate(() => (window as any).batch8Fixture.publishedAppearance), undefined);
+  }));
+
+test('Modern editor restores mobile and both promotion images in preview and published config', () =>
+  visit('/?panel=seller&tab=template&seller&template=modern&appearance-fixture',1440,async page => {
+    const frame = await (await page.waitForSelector('main iframe'))?.contentFrame();
+    assert.ok(frame);
+    for (const id of ['hero','banners']) {
+      await page.$eval('#seller-template-section-'+id+' button[aria-label^="ویرایش"]', b => (b as HTMLButtonElement).click());
+    }
+    for (const [slot,name] of ['mobile','glasses','travel'].entries()) {
+      const label = slot ? 'تصویر بنر تبلیغاتی' : 'تصویر موبایل بنر اصلی';
+      const fields = await page.$$('input[type=file][aria-label="'+label+'"]');
+      await fields[slot === 2 ? 1 : 0].uploadFile('public/templates/fashion/hero.webp');
+      const remove = 'button[aria-label="حذف '+label+'"]';
+      await page.waitForSelector(remove);
+      await page.$eval(remove, b => (b as HTMLButtonElement).click());
+      const path = '/templates/modern/'+name+'.webp';
+      await frame.waitForSelector(slot ? '#banners img[src="'+path+'"]' : '#hero source[srcset="'+path+'"]');
+    }
+    await clickText(page,'ذخیره و انتشار');
+    await waitText(page,'ظاهر فروشگاه منتشر شد.');
+    const custom = await page.evaluate(() => (window as any).batch8Fixture.publishedAppearance.templateConfig.custom);
+    assert.equal(custom.heroMobileImage,'/templates/modern/mobile.webp');
+    assert.deepEqual(custom.banners.map((b:{image:string})=>b.image),['/templates/modern/glasses.webp','/templates/modern/travel.webp']);
   }));

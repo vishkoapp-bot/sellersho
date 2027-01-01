@@ -5,7 +5,7 @@ import { toPersianDigits } from '../../../utils/formatters';
 import { FallbackImage } from '../../common/FallbackImage';
 import { StorefrontLink, StorefrontLinkContext } from '../StorefrontLinks';
 import { publicStoreText, slideInterval, storeDisplayName } from './templateContent';
-import { customText, heroSlidesOf, templateCustom, type TemplateConfig } from './templateTypes';
+import { MODERN_MOBILE_IMAGE, customText, heroSlidesOf, templateCustom, type TemplateConfig } from './templateTypes';
 
 export function StorefrontHero({ store, config, products, aside, modern }: {
   store: Store;
@@ -42,7 +42,7 @@ export function StorefrontHero({ store, config, products, aside, modern }: {
   const title = slide?.title || customText(config, 'heroTitle', storeDisplayName(store));
   const subtitle = slide?.subtitle || custom.heroSubtitle || publicStoreText(store.tagline);
   const image = slide?.image || custom.heroImage;
-  const mobile = modern && (slide?.mobileImage || (!slide?.image && (custom.heroMobileImage ?? (image === '/templates/modern/hero.webp' && '/templates/modern/mobile.webp'))));
+  const mobile = modern && (slide?.mobileImage || (!slide?.image && (custom.heroMobileImage ?? (image === '/templates/modern/hero.webp' && MODERN_MOBILE_IMAGE))));
   const samples = image ? [] : [...new Set(products.map(product => product.image || product.images?.[0]).filter(Boolean))].slice(0, 3);
   const media = image ? [image] : samples;
   return (

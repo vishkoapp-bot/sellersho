@@ -97,7 +97,7 @@ export function DestinationField({ label, value, onChange }: FieldProps) {
   </label>;
 }
 
-export function ImageField({ label, value, onChange, logo }: FieldProps & { logo?: boolean }) {
+export function ImageField({ label, value, onChange, logo, defaultImage }: FieldProps & { logo?: boolean; defaultImage?: string }) {
   const { slug, setUploading } = useContext(TemplateFieldContext)!;
   const [uploading, setLocalUploading] = useState(false);
   const [error, setError] = useState('');
@@ -134,10 +134,11 @@ export function ImageField({ label, value, onChange, logo }: FieldProps & { logo
         {uploading ? <LoaderCircle className="size-4" /> : <ImagePlus className="size-4" />}
         {uploading ? 'در حال بارگذاری…' : image ? 'تغییر تصویر' : 'بارگذاری تصویر'}
       </label>
-      {image && <button type="button" aria-label={'حذف ' + label}
-        onClick={() => { setError(''); onChange(''); }}
+      {image && image === defaultImage && <span className="text-xs text-slate-600">تصویر پیش‌فرض قالب</span>}
+      {image && image !== defaultImage && <button type="button" aria-label={'حذف ' + label}
+        onClick={() => { setError(''); onChange(defaultImage ?? ''); }}
         disabled={uploading} className="inline-flex min-h-11 items-center gap-2 rounded-lg px-2 text-xs font-bold text-slate-700 hover:bg-slate-50">
-        <Trash2 className="size-4" /> حذف تصویر
+        <Trash2 className="size-4" /> {defaultImage ? 'حذف و بازگشت به تصویر پیش‌فرض' : 'حذف تصویر'}
       </button>}
     </div>
     <p className="text-xs leading-5 text-slate-600">JPG، PNG یا WebP تا ۵ مگابایت. تصویر به‌صورت WebP ذخیره می‌شود.</p>

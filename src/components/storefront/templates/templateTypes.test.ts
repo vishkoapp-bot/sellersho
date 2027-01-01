@@ -151,3 +151,22 @@ test('Modern switches persist independently for every section after reordering a
     }
   }
 });
+
+test('Modern restores blank image slots without changing uploads, destinations, deleted rows or visibility', () => {
+  const upload = '/static/uploads/stores/fixture-upload.webp';
+  const saved = { sections:{banners:false}, custom:{
+    heroImage:'', heroMobileImage:'', lookbookImage:'', storyPhoto:'',
+    banners:[{image:'',title:'عنوان',link:'#products'}, {image:upload}, {image:''}],
+  }};
+  const config = resolveTemplateConfig('tpl-modern-1',saved);
+  const c = config.custom!;
+  assert.deepEqual([c.heroImage,c.heroMobileImage,c.lookbookImage,c.storyPhoto],
+    ['hero','mobile','look','about'].map(name => '/templates/modern/'+name+'.webp'));
+  assert.deepEqual(c.banners![0],{image:'/templates/modern/glasses.webp',title:'عنوان',link:'#products'});
+  assert.equal(c.banners![1].image,upload);
+  assert.equal(c.banners![2].image,'');
+  assert.ok(!orderedEnabledSections(config).includes('banners'));
+  assert.deepEqual(resolveTemplateConfig('tpl-modern-1',config).custom,c);
+  assert.deepEqual(resolveTemplateConfig('tpl-modern-1',{custom:{banners:[]}}).custom?.banners,[]);
+  assert.equal(resolveTemplateConfig('tpl-fashion-1',saved).custom?.heroImage,'');
+});

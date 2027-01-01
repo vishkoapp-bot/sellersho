@@ -331,6 +331,8 @@ function bp(templateId: string, tagline: string, sections: string[], custom: Tem
   return { templateId, tagline, sections, custom };
 }
 
+export const MODERN_MOBILE_IMAGE = '/templates/modern/mobile.webp';
+
 export const TEMPLATE_BLUEPRINTS: Record<string, TemplateBlueprint> = {
   'tpl-modern-1': bp('tpl-modern-1', 'رنگ‌های گرم و خرید از روی تصویر', [
     'announcement', 'hero', 'categoryRail', 'featured', 'trustStrip', 'banners', 'timedDeals', 'lookbook', 'brands', 'bestsellers', 'products', 'about', 'testimonials', 'faq',
@@ -471,6 +473,18 @@ export function resolveTemplateConfig(templateId: string, saved?: TemplateConfig
     };
   });
   const savedCustom = templateCustom(base);
+  if (modern) {
+    // Older drafts store an empty string when the merchant removes an upload.
+    for (const key of ['heroImage', 'lookbookImage', 'storyPhoto'] as const) {
+      if (!savedCustom[key]) savedCustom[key] = blueprint.custom[key];
+    }
+    if (savedCustom.heroMobileImage === '') savedCustom.heroMobileImage = MODERN_MOBILE_IMAGE;
+    const defaults = blueprint.custom.banners ?? [];
+    if (savedCustom.banners) {
+      savedCustom.banners = savedCustom.banners.map((banner, index) =>
+        !banner.image && defaults[index]?.image ? { ...banner, image: defaults[index].image } : banner);
+    }
+  }
   return {
     accentColor: typeof base.accentColor === 'string' && /^#[a-f0-9]{6}$/i.test(base.accentColor) ? base.accentColor : '',
     sections,

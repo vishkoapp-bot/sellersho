@@ -6,6 +6,7 @@ import { mapBackendProduct } from '../../context/ProductContext';
 import { isKnownTemplateId, TEMPLATE_ACCENTS, resolveTemplateAccent } from '../storefront/templates/TemplateRegistry';
 import {
   blueprintFor,
+  MODERN_MOBILE_IMAGE,
   canonicalSectionKey,
   DEFAULT_TEMPLATE_SECTIONS,
   heroSlidesOf,
@@ -131,7 +132,7 @@ function ListEditor<T>(props: {
   addLabel: string;
   emptyText: string;
   itemName: string;
-  renderFields: (item: T, update: (patch: Partial<T>) => void) => React.ReactNode;
+  renderFields: (item: T, update: (patch: Partial<T>) => void, index: number) => React.ReactNode;
 }) {
   const { items, onChange, newItem, addLabel, emptyText, itemName, renderFields } = props;
   return (
@@ -156,7 +157,7 @@ function ListEditor<T>(props: {
             </button>
           </div>
           {renderFields(item, (patch) =>
-            onChange(items.map((it, j) => (j === i ? { ...it, ...patch } : it)), i),
+            onChange(items.map((it, j) => (j === i ? { ...it, ...patch } : it)), i), i,
           )}
         </div>
       ))}
@@ -505,6 +506,8 @@ export const SellerTemplateTab: React.FC = () => {
   };
 
   const modern = selectedId === 'tpl-modern-1';
+  const blueprint = blueprintFor(selectedId);
+  const defaults = modern ? blueprint?.custom : undefined;
   const productSelect = (value: string, select: (link: string) => void) => {
     const options = destinations.find(group => group.label === 'کالاهای فروشگاه')?.options ?? [];
     return <label className="block"><span className={labelCls}>محصول فروشگاه</span>
@@ -534,8 +537,8 @@ export const SellerTemplateTab: React.FC = () => {
       emptyText="اسلایدی ثبت نشده است؛ بدون اسلاید، بنر اصلی از تیتر و تصویر بنر ساخته می‌شود."
       renderFields={(item, update) => (
         <>
-          <ImageField label="تصویر اسلاید" value={str(item.image)} onChange={(v) => update({ image: v })} />
-          {modern && <ImageField label="تصویر موبایل اسلاید" value={str(item.mobileImage)} onChange={mobileImage => update({ mobileImage })} />}
+          <ImageField label="تصویر اسلاید" defaultImage={defaults?.heroImage} value={str(item.image)} onChange={(v) => update({ image: v })} />
+          {modern && <ImageField label="تصویر موبایل اسلاید" defaultImage={MODERN_MOBILE_IMAGE} value={str(item.mobileImage)} onChange={mobileImage => update({ mobileImage })} />}
           <TextField label="تیتر اسلاید" value={str(item.title)} onChange={(v) => update({ title: v })} />
           <TextField label="زیرتیتر اسلاید" limitKey="bannerSubtitle" value={str(item.subtitle)} onChange={(v) => update({ subtitle: v })} />
           <DestinationField label="مقصد اسلاید" value={str(item.link)} onChange={(v) => update({ link: v })} />
@@ -552,9 +555,9 @@ export const SellerTemplateTab: React.FC = () => {
       newItem={() => ({})}
       addLabel="افزودن بنر"
       emptyText="بنری ثبت نشده است؛ این بخش تا وقتی بنری با تصویر ثبت نشود در فروشگاه نمایش داده نمی‌شود."
-      renderFields={(item, update) => (
+      renderFields={(item, update, index) => (
         <>
-          <ImageField label="تصویر بنر تبلیغاتی" value={str(item.image)} onChange={(v) => update({ image: v })} />
+          <ImageField label="تصویر بنر تبلیغاتی" defaultImage={defaults?.banners?.[index]?.image} value={str(item.image)} onChange={(v) => update({ image: v })} />
           <TextField label="تیتر بنر" value={str(item.title)} onChange={(v) => update({ title: v })} />
           <DestinationField label="مقصد بنر" value={str(item.link)} onChange={(v) => update({ link: v })} />
         </>
@@ -568,9 +571,9 @@ export const SellerTemplateTab: React.FC = () => {
       <TextField multiline label="زیرتیتر بنر" limitKey="bannerSubtitle" value={str(custom.heroSubtitle)} onChange={(v) => setCustom({ heroSubtitle: v })} />
       <TextField label="متن دکمه" limitKey="button" value={str(custom.heroCtaText)} onChange={(v) => setCustom({ heroCtaText: v })} />
       <DestinationField label="مقصد دکمه" value={str(custom.heroCtaLink)} onChange={(v) => setCustom({ heroCtaLink: v })} />
-      <ImageField label="تصویر بنر اصلی" value={str(custom.heroImage)} onChange={(v) => setCustom({ heroImage: v })} />
+      <ImageField label="تصویر بنر اصلی" defaultImage={defaults?.heroImage} value={str(custom.heroImage)} onChange={(v) => setCustom({ heroImage: v })} />
       {modern && <>
-        <ImageField label="تصویر موبایل بنر اصلی" value={custom.heroMobileImage ?? (custom.heroImage === '/templates/modern/hero.webp' ? '/templates/modern/mobile.webp' : '')}
+        <ImageField label="تصویر موبایل بنر اصلی" defaultImage={MODERN_MOBILE_IMAGE} value={custom.heroMobileImage ?? (custom.heroImage === defaults?.heroImage ? MODERN_MOBILE_IMAGE : '')}
           onChange={heroMobileImage => setCustom({ heroMobileImage })}/>
         <p className="text-xs leading-6">برای دسکتاپ تصویر افقی ۳ به ۱ با فضای خالی سمت راست و برای موبایل تصویر مربعی با فضای خالی در بالا انتخاب کن.</p>
       </>}
@@ -687,7 +690,7 @@ export const SellerTemplateTab: React.FC = () => {
         if (modern) return <>
           {titleField('storyHeading','عنوان معرفی فروشگاه')}
           <TextField label="زیرعنوان معرفی" limitKey="bannerSubtitle" value={str(custom.storyCaption)} onChange={storyCaption => setCustom({storyCaption})}/>
-          <ImageField label="تصویر معرفی فروشگاه" value={str(custom.storyPhoto)} onChange={storyPhoto => setCustom({storyPhoto})}/>
+          <ImageField label="تصویر معرفی فروشگاه" defaultImage={defaults?.storyPhoto} value={str(custom.storyPhoto)} onChange={storyPhoto => setCustom({storyPhoto})}/>
         </>;
         return <p className="text-xs leading-6 text-slate-600">با تغییر نام تأییدشدهٔ فروشگاه یا فهرست کالاها، متن معرفی هم به‌روز می‌شود.</p>;
       case 'testimonials':
@@ -701,7 +704,7 @@ export const SellerTemplateTab: React.FC = () => {
           <>
             <TextField label="تیتر کالکشن" value={str(custom.lookbookTitle)} onChange={(v) => setCustom({ lookbookTitle: v })} />
             <TextField label="زیرتیتر کالکشن" limitKey="bannerSubtitle" value={str(custom.lookbookSubtitle)} onChange={(v) => setCustom({ lookbookSubtitle: v })} />
-            <ImageField label="تصویر کالکشن" value={str(custom.lookbookImage)} onChange={(v) => setCustom({ lookbookImage: v })} />
+            <ImageField label="تصویر کالکشن" defaultImage={defaults?.lookbookImage} value={str(custom.lookbookImage)} onChange={(v) => setCustom({ lookbookImage: v })} />
             {modern && <ListEditor items={custom.pins ?? []} itemName="نقطه خرید"
               newItem={() => ({link:'', x:(custom.pins?.length ? '56' : '39'), y:'68'})}
               onChange={pins => setCustom({pins})} addLabel="افزودن نقطه خرید" emptyText="برای خرید از روی تصویر یک محصول انتخاب کن و جای علامت را روی عکس مشخص کن."
@@ -750,7 +753,6 @@ export const SellerTemplateTab: React.FC = () => {
     }
   };
 
-  const blueprint = blueprintFor(selectedId);
 
   return (
     <div className="merchant-stack seller-appearance">

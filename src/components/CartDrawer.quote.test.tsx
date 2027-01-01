@@ -240,6 +240,22 @@ test('G-06 drawer close / reopen: stale responses are discarded, reopen refetche
   assert.equal(session.getSubmittableQuoteId(), 'sq-fresh');
 });
 
+test('shipping failures explain stock and Tapin separately, without reflecting credentials', async () => {
+  for (const [body, message] of [
+    [{error: 'inventory_origin_unavailable'}, /موجودی قابل ارسال/],
+    [{tapinError: true, error: 'وزن یا ابعاد یکی از کالاها ثبت نشده است.'}, /وزن یا ابعاد/],
+    [{tapinError: true, error: 'private upstream error'}, /استعلام هزینهٔ ارسال/],
+  ] as const) {
+    const {session, pendings} = makeSession();
+    session.request(inputA, GOODS);
+    pendings[0].reject({body});
+    await tick();
+    assert.match(session.message, message);
+    assert.doesNotMatch(session.message, /private/);
+    assert.equal(session.canSubmit(), false);
+  }
+});
+
 test('G-07 failed quote: error is visible, retry works without losing form or cart', async () => {
   // shipping_unavailable: visible error, retry issues exactly one
   // new request, inputs unchanged.

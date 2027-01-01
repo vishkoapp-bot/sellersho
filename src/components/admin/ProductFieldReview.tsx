@@ -173,6 +173,8 @@ function fieldChoices(field: ReviewField, refs: any): {
 function displayReference(field: ReviewField, refs: any) {
     const key = field.field_key;
     let result: any;
+    if (key === '/supplierWarehouseId' && field.value)
+        return (refs.proposal?.supplierWarehouseId === field.value && refs.proposal.supplierWarehouseName?.trim()) || 'انبار در دسترس نیست';
     if (/^\/variants\/[^/]+\/selection\/[^/]+$/.test(key)) result = selectionReviewChoices(key, refs.proposal).find(option => option.value === field.value)?.label;
     if (key === '/categorySlug')
         result = refs.categories?.find((c: any) => c.slug === field.value)?.title;

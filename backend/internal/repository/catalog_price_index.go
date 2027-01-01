@@ -643,7 +643,7 @@ func (r *CatalogRepository) catalogProductsByIDsTx(ctx context.Context, tx *sql.
 	rows, err := tx.QueryContext(ctx, `
 		SELECT p.id, p.title, p.slug, COALESCE(p.category_slug, ''), p.supplier_id, p.original_price,
 		       p.supplier_base_cost, p.platform_margin, p.is_original, p.stock,
-		       COALESCE(p.image_url, ''), COALESCE(p.description, ''), p.warehouse_name,
+		       COALESCE(p.image_url, ''), COALESCE(p.description, ''), `+productWarehouseLabelSQL+`,
 		       p.preparation_days, COALESCE(p.supplier_warranty, ''), p.is_featured, p.is_special_deal,
 		       COALESCE(p.fulfillment_method, 'warehouse'),
 		       COALESCE(p.supply_option, '1day'),

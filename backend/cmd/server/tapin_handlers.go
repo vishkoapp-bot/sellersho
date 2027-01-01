@@ -540,10 +540,13 @@ func submitShippingViaPost(
 	_ = orderRepo // kept in the signature for parity with the Tipax path
 	goods := make([]shippingQuoteLine, len(lines))
 	for i, line := range lines {
+		if line.WeightGrams <= 0 {
+			return tapinOutcome(http.StatusUnprocessableEntity, map[string]interface{}{"code": "tapin_invalid_goods", "error": "وزن کالا برای ارسال پستی ثبت نشده است."})
+		}
 		goods[i] = shippingQuoteLine{Quantity: line.Quantity, WeightG: line.WeightGrams, UnitPriceToman: line.FinalUnitPrice}
 	}
 	products, goodsWeight, _, goodsErr := checkedTapinGoods(goods)
-	if goodsErr != nil || goodsWeight < 50 || goodsWeight > 30000 {
+	if goodsErr != nil || goodsWeight <= 0 || goodsWeight > 30000 {
 		return tapinOutcome(http.StatusUnprocessableEntity, map[string]interface{}{
 			"code":  "tapin_invalid_goods",
 			"error": "وزن، تعداد یا مبلغ یکی از اقلام برای ثبت مرسوله معتبر نیست. وزن مرسولهٔ پست باید بین ۵۰ گرم تا ۳۰ کیلوگرم باشد.",
@@ -611,7 +614,7 @@ func submitShippingViaPost(
 		PacketType:     2, // package
 		PrePaidPrice:   0,
 		PackagingPrice: 0,
-		PackageWeight:  0, // The product lines already carry every unit’s weight, as in PostCheckPrice.
+		PackageWeight:  postPackageWeight(goodsWeight),
 		ManualID:       attempt.Reference,
 		HasInsurance:   true,
 		ContentType:    1, // normal goods

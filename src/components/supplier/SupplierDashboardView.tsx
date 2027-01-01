@@ -323,7 +323,7 @@ const SupplierWorkspace: React.FC<Props> = ({ onBackToCustomerSite }) => {
                 event.preventDefault();
                 navigateTab('inbound', 'prepare');
               }} className="mb-3 inline-flex min-h-11 items-center rounded-xl border border-brand-border bg-white px-4 text-sm font-bold text-brand-deep hover:bg-brand-soft focus-visible:ring-2 focus-visible:ring-brand">بازگشت به آماده‌سازی محموله</a>}
-              <SupplierMyWarehousesTab />
+              <SupplierMyWarehousesTab onShipping={allowedTabs.some(t => t.id === 'shipping-methods') ? () => navigateTab('shipping-methods') : undefined} />
             </>}
             {visibleTab === 'shipping-methods' && <SupplierShippingMethodsTab onWarehouses={allowedTabs.some(t => t.id === 'my-warehouses') ? () => navigateTab('my-warehouses') : undefined} />}
             {visibleTab === 'profile' && <AccountShortcuts navigate={navigateTab} />}

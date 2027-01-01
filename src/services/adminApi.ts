@@ -8,6 +8,7 @@ export interface PendingApprovalDto {
   targetId: string;
   storeName?: string;
   currentValue?: string;
+  warehouseNames?: Record<string, string>;
   title: string;
   requestedData: Record<string, any>;
   requestedBy: string;

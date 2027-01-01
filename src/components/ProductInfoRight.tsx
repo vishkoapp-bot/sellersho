@@ -86,7 +86,7 @@ export const ProductInfoRight: React.FC<ProductInfoRightProps> = ({ product }) =
       <div className="space-y-2 text-xs text-slate-600 bg-white border border-slate-100 rounded-2xl p-3">
         <div className="flex items-center gap-2 text-emerald-700">
           <Truck className="w-4 h-4 text-emerald-600 shrink-0"  strokeWidth={1.5}/>
-          <span>{product.warehouse} (آماده ارسال سریع)</span>
+          <span>{product.warehouse || 'مبدأ ارسال هنگام تسویه مشخص می‌شود'}</span>
         </div>
         {product.supplierWarranty && <div className="flex items-center gap-2">
           <ShieldCheck className="w-4 h-4 text-blue-600 shrink-0"  strokeWidth={1.5}/>

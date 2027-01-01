@@ -419,7 +419,17 @@ export type WarehouseForm = typeof WAREHOUSE_EMPTY_FORM;
 // the form and the picker resolves them by name (matchedProvince/matchedCity).
 export const warehouseFormFromItem = (w: any): WarehouseForm => ({ name: w.name, provinceName: w.provinceName, cityName: w.cityName, address: w.address || "", postalCode: w.postalCode || "", phone: w.phone || "", tapinShopId: w.tapinShopId || "", tapinToken: "" });
 export const applyWarehouseProvinceChange = (form: WarehouseForm, value: string, fromList: boolean): WarehouseForm => fromList ? { ...form, provinceName: value, cityName: "" } : { ...form, provinceName: value };
-export const SupplierMyWarehousesTab: React.FC = () => {
+export const SupplierMyWarehousesTab: React.FC<{ onShipping?: () => void }> = ({ onShipping }) => {
+  const [directStatus, setDirectStatus] = useState('');
+  const canCheckShipping = Boolean(onShipping);
+  useEffect(() => {
+    if (!canCheckShipping) return;
+    let current = true;
+    void supplierApi.getShippingMethods().then(rows => {
+      if (current) setDirectStatus(rows.find(row => row.method === 'direct')?.status ?? 'disabled');
+    }, () => { if (current) setDirectStatus('unknown'); });
+    return () => { current = false; };
+  }, [canCheckShipping]);
   const { success, error } = useToast();
   const [items, setItems] = useState<SupplierWarehouseOption[]>([]);
   const [loading, setLoading] = useState(true);
@@ -494,6 +504,12 @@ export const SupplierMyWarehousesTab: React.FC = () => {
         status={!loading && !loadError && items.length > 0 && fa(items.length) + ' انبار ثبت‌شده'}
         action={!formOpen && (loading || (items.length > 0 && !loadError)) && <PanelAction pending={loading} onClick={openCreate}><Plus aria-hidden size={16} />ثبت انبار جدید</PanelAction>} />
       <SupplierResourceState loading={loading} error={loadError} retry={load} />
+      {onShipping && directStatus && directStatus !== 'enabled' && !formOpen && items.some(item => item.tapinConnected) &&
+        <div className="supply-between supplier-notice">
+          <span role="status">{directStatus === 'requested' ? 'ارسال مستقیم در انتظار تأیید مدیر است. تا آن زمان کالاهای این انبار قابل ارسال نیستند.'
+            : directStatus === 'unknown' ? 'وضعیت ارسال مستقیم دریافت نشد.' : 'برای ارسال از انبار خودتان، درخواست فعال‌سازی ارسال مستقیم بدهید.'}</span>
+          <PanelAction secondary onClick={onShipping}>بررسی روش ارسال</PanelAction>
+        </div>}
       {items.length === 0 && !loading && !loadError && !formOpen && <SupplierEmptyState title="هنوز انباری ثبت نکرده‌ای."
         description="برای ارسال مستقیم، نشانی انبار و اتصال تاپین آن را ثبت کنید."
         action={<PanelAction onClick={openCreate}><Plus aria-hidden size={16} />ثبت انبار جدید</PanelAction>} />}
@@ -573,7 +589,7 @@ export const SupplierMyWarehousesTab: React.FC = () => {
               </div>
               <div><span className="supply-tag" data-stage={w.tapinConnected ? 'connected' : 'missing'}>
                 {w.tapinConnected ? 'تاپین ثبت شده' : 'تاپین ثبت نشده'}</span>
-                {w.tapinConnected && <p className="merchant-meta"><bdi>{w.tapinShopId}</bdi></p>}</div>
+                {w.tapinConnected && <p className="merchant-meta">شناسهٔ فروشگاه تاپین · <bdi>{w.tapinShopId}</bdi></p>}</div>
               <PanelAction secondary onClick={() => openEdit(w)} aria-label={'ویرایش انبار ' + w.name}>
                 <Pencil aria-hidden size={16} strokeWidth={1.5} />{w.tapinConnected ? 'ویرایش' : 'تکمیل اطلاعات'}
               </PanelAction>
@@ -835,7 +851,7 @@ export const SupplierShippingMethodsTab: React.FC<{ onWarehouses?: () => void }>
     <div className="merchant-stack shipping-methods">
       <section className="supply-form">
         <SupplierSectionHeading title="روش ارسال"
-          help="اگر فقط ارسال مستقیم فعال باشد، همهٔ سفارش‌ها را خودت می‌فرستی. با فعال شدن هر دو روش، تنظیم هر کالا تعیین‌کننده است. تا پیش از فعال شدن ارسال مستقیم، مسیر پیش‌فرض انبار مرکزی است. تغییر روش روی سفارش‌های قبلی اثری ندارد." />
+          help="اگر فقط ارسال مستقیم فعال باشد، همهٔ سفارش‌ها را خودت می‌فرستی. اگر هر دو روش فعال باشند، کالایی که فقط در انبار شما موجود است مستقیم ارسال می‌شود. در بقیهٔ موارد تنظیم کالا ملاک است. تا پیش از فعال شدن ارسال مستقیم، مسیر پیش‌فرض انبار مرکزی است. تغییر روش روی سفارش‌های قبلی اثری ندارد." />
         <SupplierResourceState loading={loading} error={loadError} retry={() => void load()} rows={2} />
         {!loading && !loadError && <>
           <div className="supply-between method-route">

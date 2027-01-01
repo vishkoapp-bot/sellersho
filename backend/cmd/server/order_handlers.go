@@ -509,9 +509,6 @@ func handleCreateOrder(
 				http.Error(w, fmt.Sprintf(`{"error":"Product %s has no supplier for direct fulfillment"}`, p.ID), http.StatusBadRequest)
 				return
 			}
-			directSupplierIDs[p.SupplierID] = struct{}{}
-		} else {
-			hasWarehouseItems = true
 		}
 
 		var res pricing.ReferenceResolution
@@ -752,7 +749,8 @@ func handleCreateOrder(
 		orderItems = append(orderItems, item)
 		quoteLine := shippingQuoteLine{
 			ProductID: p.ID, VariantID: itemReq.VariantID, Quantity: qty,
-			Fulfillment: itemRouting, SupplierID: p.SupplierID, Warehouse: p.WarehouseName,
+			DirectEnabled: methods["direct"] == "enabled",
+			Fulfillment:   itemRouting, SupplierID: p.SupplierID, Warehouse: p.WarehouseName,
 			UnitPriceToman: p.OriginalPrice,
 		}
 		if p.WeightGrams != nil {
@@ -821,6 +819,13 @@ func handleCreateOrder(
 				split.SupplierWarehouseID = &v
 			}
 			item := &orderItems[line.ItemIndex]
+			// Derive the order, shipment and item from the same final SKU route.
+			item.Routing = line.Fulfillment
+			if line.Fulfillment == "supplier_direct" {
+				directSupplierIDs[line.SupplierID] = struct{}{}
+			} else {
+				hasWarehouseItems = true
+			}
 			item.OriginSplits = append(item.OriginSplits, split)
 			item.WarehouseID = split.WarehouseID
 			item.SupplierWarehouseID = split.SupplierWarehouseID

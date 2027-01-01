@@ -349,8 +349,18 @@ func tapinLegFare(ctx context.Context, repo *repository.TapinRepository, client 
 	return fare, nil
 }
 
+// Tapin Post rejects parcels below 50 g (1517). Preserve actual unit
+// weights and apply the minimum once to the parcel, just like Tipax.
+// Use the same package_weight on inquiry and registration.
+func postPackageWeight(goodsGrams int64) int {
+	if goodsGrams > 0 && goodsGrams < 50 {
+		return 50 - int(goodsGrams)
+	}
+	return 0
+}
+
 func postWarehouseFare(ctx context.Context, client *tapin.Client, creds repository.SupplierTapinCredentials, dest shippingQuoteDestination, province, city int, lines []shippingQuoteLine, products []tapin.TipaxProduct, weight int64) (int64, error) {
-	if weight < 50 || weight > 30000 {
+	if weight <= 0 || weight > 30000 {
 		return 0, errNoFit
 	}
 	catalog, err := client.PostPackingBoxes(ctx, creds.Token, creds.ShopID)
@@ -366,7 +376,7 @@ func postWarehouseFare(ctx context.Context, client *tapin.Client, creds reposito
 		return 0, errNoFit
 	}
 	first, last := splitReceiverName(dest.FullName)
-	req := tapin.PostQuoteRequest{ShopID: creds.ShopID, Province: province, City: city, BoxID: id, FirstName: first, LastName: last, Mobile: normalizePersianDigits(dest.Mobile), Address: dest.Address, PostalCode: normalizePersianDigits(dest.PostalCode), Employee: -1, Payment: 1, OrderType: 1, PacketType: 2, Insurance: true}
+	req := tapin.PostQuoteRequest{Packaging: postPackageWeight(weight), ShopID: creds.ShopID, Province: province, City: city, BoxID: id, FirstName: first, LastName: last, Mobile: normalizePersianDigits(dest.Mobile), Address: dest.Address, PostalCode: normalizePersianDigits(dest.PostalCode), Employee: -1, Payment: 1, OrderType: 1, PacketType: 2, Insurance: true}
 	for _, prod := range products {
 		req.Products = append(req.Products, tapin.PostProduct{Count: prod.Count, Price: prod.AmountPerCount, Weight: prod.WeightPerCount, Title: "کالا"})
 	}

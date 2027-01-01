@@ -18,6 +18,7 @@ type PendingApproval struct {
 	TargetID        string                 `json:"targetId" db:"target_id"`
 	Title           string                 `json:"title" db:"title"`
 	RequestedData   map[string]interface{} `json:"requestedData"`
+	WarehouseNames  map[string]string      `json:"warehouseNames,omitempty"`
 	StoreName       string                 `json:"storeName,omitempty"`
 	CurrentValue    string                 `json:"currentValue,omitempty"`
 	RequestedBy     string                 `json:"requestedBy" db:"requested_by"`
@@ -57,7 +58,11 @@ func (r *AdminRepository) GetPendingApprovals(ctx context.Context, status string
 		SELECT a.id, a.entity_type, a.target_id, a.title, a.requested_data, a.requested_by,
 		       a.status, a.rejection_reason, a.created_at, a.reviewed_at,
 		       COALESCE(s.name, ''), COALESCE(CASE a.entity_type
-		         WHEN 'store_name' THEN s.name WHEN 'store_slug' THEN s.slug END, '')
+		         WHEN 'store_name' THEN s.name WHEN 'store_slug' THEN s.slug END, ''),
+		       CASE WHEN a.entity_type IN ('product_amendment','proposed_product') THEN (
+		         SELECT jsonb_object_agg(sw.id,sw.name) FROM supplier_warehouses sw
+		         WHERE sw.supplier_id=a.requested_by AND strpos(a.requested_data::text,to_jsonb(sw.id)::text)>0
+		       ) END
 		FROM pending_approvals a
 		LEFT JOIN stores s ON a.status = 'pending'
 		  AND a.entity_type IN ('store_name','store_slug','custom_domain')
@@ -83,12 +88,17 @@ func (r *AdminRepository) GetPendingApprovals(ctx context.Context, status string
 	var list []PendingApproval
 	for rows.Next() {
 		var item PendingApproval
-		var rawData []byte
+		var rawData, warehouseNames []byte
 		if err := rows.Scan(
 			&item.ID, &item.EntityType, &item.TargetID, &item.Title, &rawData, &item.RequestedBy,
-			&item.Status, &item.RejectionReason, &item.CreatedAt, &item.ReviewedAt, &item.StoreName, &item.CurrentValue,
+			&item.Status, &item.RejectionReason, &item.CreatedAt, &item.ReviewedAt, &item.StoreName, &item.CurrentValue, &warehouseNames,
 		); err != nil {
 			return nil, err
+		}
+		if len(warehouseNames) > 0 {
+			if err := json.Unmarshal(warehouseNames, &item.WarehouseNames); err != nil {
+				return nil, err
+			}
 		}
 		_ = json.Unmarshal(rawData, &item.RequestedData)
 		list = append(list, item)

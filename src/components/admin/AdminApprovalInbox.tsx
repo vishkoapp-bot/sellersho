@@ -1,5 +1,5 @@
 import { OfficeFacts, OfficeList } from './OfficeList';
-import { AmendmentComparison } from './AmendmentComparison';
+import { AmendmentComparison, warehouseDisplay } from './AmendmentComparison';
 import { ProductFieldReview, reviewLabel } from './ProductFieldReview';
 import React, { useState, useEffect, useRef } from 'react';
 import { useStore } from '../../context/StoreContext';
@@ -16,7 +16,7 @@ const detailLabels: Record<string, string> = {
   active: 'فعال', isDefault: 'مدل پیش‌فرض', name: 'نام مدل', taxClass: 'کلاس مالیاتی', shippingClass: 'کلاس حمل‌ونقل',
   new_supplier_base_cost: 'قیمت عمده (تومان)', new_stock: 'موجودی درخواستی', expected_stock: 'موجودی مبنا',
   reason: 'دلیل تغییر', variantId: 'شناسهٔ مدل', isActive: 'فروش فعال', orderedIds: 'ترتیب تصاویر',
-  supplierWarehouseId: 'مبدأ ارسال', warehouseId: 'شناسهٔ انبار', supply_option: 'زمان آماده‌سازی',
+  supplierWarehouseId: 'مبدأ ارسال', warehouseId: 'انبار مبدأ', supply_option: 'زمان آماده‌سازی',
   action: 'درخواست', productId: 'شناسهٔ کالا', productIds: 'کالاها', operation: 'مسیر تغییر',
   previous: 'پیش از تغییر', changes: 'مقادیر پیشنهادی', supplyOption: 'زمان آماده‌سازی', models: 'مدل‌ها',
   value: 'مقدار درخواستی', previousValue: 'هنگام ثبت درخواست', currentValue: 'مقدار فعلی', storeName: 'فروشگاه', storeId: 'شناسه فروشگاه',
@@ -172,6 +172,7 @@ export const AdminApprovalInbox: React.FC<InboxProps> = ({ onDecision, requestId
       entityType: a.entityType as ApprovalEntityType,
       targetId: a.targetId,
       title: a.title,
+      warehouseNames: a.warehouseNames,
       requestedData: {
         ...a.requestedData,
         ...(a.storeName && { storeName: a.storeName }),
@@ -354,7 +355,7 @@ export const AdminApprovalInbox: React.FC<InboxProps> = ({ onDecision, requestId
                   <dl className="space-y-1 rounded-xl bg-slate-50 p-3 text-xs leading-6">
                     {Object.entries(item.requestedData).slice(0, 3).map(([key, value]) => <div key={key} className="flex flex-wrap justify-between gap-x-3">
                       <dt className="text-slate-600">{detailLabel(key)}</dt>
-                      <dd className="min-w-0 font-bold text-slate-800 [overflow-wrap:anywhere]">{typeof value === 'object' && value !== null ? 'مشاهده در جزئیات' : formatDetailValue(value)}</dd>
+                      <dd className="min-w-0 font-bold text-slate-800 [overflow-wrap:anywhere]">{typeof value === 'object' && value !== null ? 'مشاهده در جزئیات' : formatDetailValue(warehouseDisplay(item, key, value))}</dd>
                     </div>)}
                   </dl>
                 )}
@@ -401,7 +402,7 @@ export const AdminApprovalInbox: React.FC<InboxProps> = ({ onDecision, requestId
               ['شناسهٔ درخواست', inspectingItem.id], ['متقاضی', inspectingItem.requestedBy], ['زمان ثبت', inspectingItem.createdAt],
               ...Object.entries(inspectingItem.requestedData)
                 .filter(([key]) => !isStoreRequest(inspectingItem.entityType) || !['value','currentValue'].includes(key))
-                .map(([key, value]) => [detailLabel(key), formatDetailValue(value)]),
+                .map(([key, value]) => [detailLabel(key), formatDetailValue(warehouseDisplay(inspectingItem, key, value))]),
             ].map(([name, value], index) => (
               <div key={index} className="flex flex-wrap justify-between gap-x-4 py-1.5">
                 <dt className="text-slate-600">{name}</dt>

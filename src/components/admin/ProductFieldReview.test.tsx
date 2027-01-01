@@ -12,6 +12,16 @@ const proposal = {
 };
 const field = (field_key: string, value: any = undefined, decision = 'rejected') => ({ field_key, value, decision, value_hash: 'hash', reason: 'اصلاح شود' });
 
+it('renders the owned warehouse label without replacing the reviewed identity', () => {
+  const props = field('/supplierWarehouseId', 'swh-secret');
+  const refs = { proposal: { supplierWarehouseId: 'swh-secret', supplierWarehouseName: 'انبار قم' } };
+  const html = renderToStaticMarkup(<FieldValue field={props} refs={refs} />);
+  assert.match(html, /انبار قم/);
+  assert.doesNotMatch(html, /swh-secret/);
+  assert.doesNotMatch(renderToStaticMarkup(<FieldValue field={props} />), /swh-secret/);
+  assert.equal(props.value, 'swh-secret');
+});
+
 it('renders both legacy gallery arrays and uploaded relative paths as photos', () => {
   const html = renderToStaticMarkup(<FieldValue field={field('/images', ['static/uploads/products/one.webp', '/static/uploads/products/two.webp'])} />);
   assert.match(html, /<img src="\/static\/uploads\/products\/one.webp"/);

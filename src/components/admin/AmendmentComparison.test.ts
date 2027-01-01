@@ -1,6 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { amendmentGroups } from './AmendmentComparison';
+import { amendmentGroups, warehouseDisplay } from './AmendmentComparison';
+
+test('renders only resolved supplier warehouse labels on both sides of a change', () => {
+  const item = { warehouseNames: { 'swh-old': 'انبار قم', 'swh-new': 'انبار تهران' } };
+  assert.equal(warehouseDisplay(item, 'supplierWarehouseId', 'swh-old'), 'انبار قم');
+  assert.equal(warehouseDisplay(item, 'warehouseId', 'swh-new'), 'انبار تهران');
+  assert.equal(warehouseDisplay(item, 'supplierWarehouseId', 'swh-missing'), 'انبار در دسترس نیست');
+  assert.equal(warehouseDisplay(item, 'title', 'swh-old'), 'swh-old');
+});
 
 test('legacy gallery actions show the resulting order, including a new cover or deletion', () => {
   const previous = ['a', 'b', 'c'].map(id => ({ id, imageUrl: '/' + id }));

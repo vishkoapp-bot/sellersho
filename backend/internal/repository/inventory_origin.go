@@ -159,6 +159,24 @@ type FulfillmentOrigin struct {
 	Quantity                                int
 }
 
+// SupplierOnlyStock considers physical, sellable lots for this exact stock
+// pool. Never switch a partially stocked or reserved central order to direct.
+// The caller still needs an enabled direct method. ResolveInventoryOrigins
+// remains the authority for ownership, quantities and payment reservations.
+func SupplierOnlyStock(ctx context.Context, db *sql.DB, productID, variantID string) (bool, error) {
+	var only bool
+	err := db.QueryRowContext(ctx, `
+		SELECT COUNT(sw.id)>0 AND COUNT(w.id)=0
+		FROM inventory_balances b JOIN products p ON p.id=b.product_id
+		LEFT JOIN supplier_warehouses sw ON b.location_type='supplier' AND b.warehouse_id IS NULL
+		 AND b.supplier_id=p.supplier_id AND sw.supplier_id=p.supplier_id AND sw.id=b.supplier_warehouse_id AND sw.is_active
+		LEFT JOIN warehouses w ON b.location_type IN ('warehouse','bin') AND b.supplier_warehouse_id IS NULL
+		 AND w.id=b.warehouse_id AND w.is_active
+		WHERE b.product_id=$1 AND b.variant_id IS NOT DISTINCT FROM NULLIF($2,'')::uuid
+		 AND b.status='sellable' AND b.quantity>0`, productID, variantID).Scan(&only)
+	return only, err
+}
+
 func ResolveInventoryOrigins(ctx context.Context, db *sql.DB, productID, variantID, routing string, quantity int) ([]FulfillmentOrigin, error) {
 	if quantity <= 0 {
 		return nil, ErrInsufficientInventory

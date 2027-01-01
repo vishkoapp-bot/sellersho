@@ -2122,9 +2122,9 @@ type SupplierCatalogProduct struct {
 func (r *SupplierRepository) GetSupplierProducts(ctx context.Context, supplierID string) ([]SupplierCatalogProduct, error) {
 	// An unscoped catalogue check excludes store-specific visibility overrides.
 	query := `
-		SELECT p.id, title, slug, category_slug, supplier_id, original_price, supplier_base_cost,
+		SELECT p.id, title, slug, COALESCE(category_slug,''), COALESCE(supplier_id,''), original_price, supplier_base_cost,
 		       platform_margin, is_original, stock, COALESCE(image_url, ''), COALESCE(description, ''),
-		       warehouse_name, preparation_days, COALESCE(supplier_warranty, ''), is_featured, is_special_deal,
+		       ` + productWarehouseLabelSQL + `, preparation_days, COALESCE(supplier_warranty, ''), is_featured, is_special_deal,
 		       COALESCE(supply_option, '1day'), COALESCE(warranty_property_id, ''),
 		       COALESCE(brand, ''), rating, reviews_count, created_at, is_active, origin_supplier_warehouse_id, COALESCE(fulfillment_method, 'warehouse'),
 		       COALESCE(to_jsonb(p)->>'product_type','legacy'),COALESCE((to_jsonb(p)->>'schema_version')::int,0),to_jsonb(p)->'attribute_schema',
@@ -2221,7 +2221,7 @@ func (r *SupplierRepository) CreateReturnRequestWithIdempotency(ctx context.Cont
 }
 
 func (r *SupplierRepository) GetReturnRequests(ctx context.Context, supplierID string) ([]SupplierReturnRequest, error) {
-	query := `SELECT rr.id,rr.supplier_id,rr.product_id,p.title,COALESCE(p.warehouse_name,''),rr.requested_quantity,p.stock,rr.collection_method,rr.postal_charge,rr.status,rr.reason,rr.created_at,rr.reviewed_at,rr.handover_at,rr.received_at,rr.inspected_at,COALESCE(rr.inspection_status,''),rr.accepted_quantity,rr.failed_quantity,COALESCE(to_jsonb(rr)->>'variant_id',''),COALESCE((SELECT variant_name FROM product_variants WHERE id::text=to_jsonb(rr)->>'variant_id'),''),COALESCE((SELECT spnc FROM product_variants WHERE id::text=to_jsonb(rr)->>'variant_id'),'') FROM supplier_return_requests rr JOIN products p ON p.id=rr.product_id`
+	query := `SELECT rr.id,rr.supplier_id,rr.product_id,p.title,` + productWarehouseLabelSQL + `,rr.requested_quantity,p.stock,rr.collection_method,rr.postal_charge,rr.status,rr.reason,rr.created_at,rr.reviewed_at,rr.handover_at,rr.received_at,rr.inspected_at,COALESCE(rr.inspection_status,''),rr.accepted_quantity,rr.failed_quantity,COALESCE(to_jsonb(rr)->>'variant_id',''),COALESCE((SELECT variant_name FROM product_variants WHERE id::text=to_jsonb(rr)->>'variant_id'),''),COALESCE((SELECT spnc FROM product_variants WHERE id::text=to_jsonb(rr)->>'variant_id'),'') FROM supplier_return_requests rr JOIN products p ON p.id=rr.product_id`
 	args := []interface{}{}
 	if supplierID != "all" {
 		query += " WHERE rr.supplier_id=$1"
@@ -6492,6 +6492,16 @@ func (r *SupplierRepository) GetCatalogReviewDetail(ctx context.Context, supplie
 	_ = json.Unmarshal(rawData, &parsed)
 	if parsed == nil {
 		parsed = map[string]interface{}{}
+	}
+	// A display-only reference must not participate in review hashes or writes.
+	delete(parsed, "supplierWarehouseName")
+	if warehouse, _ := parsed["supplierWarehouseId"].(string); warehouse != "" {
+		var name string
+		err := r.db.QueryRowContext(ctx, `SELECT name FROM supplier_warehouses WHERE id=$1 AND supplier_id=$2`, warehouse, supplierID).Scan(&name)
+		if err != nil && err != sql.ErrNoRows {
+			return nil, nil, nil, err
+		}
+		parsed["supplierWarehouseName"] = name
 	}
 	parsed["proposal_id"] = id
 	parsed["id"] = id

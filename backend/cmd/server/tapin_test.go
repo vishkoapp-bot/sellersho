@@ -117,7 +117,16 @@ func newTapinMock(t *testing.T) *tapinMock {
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			fmt.Fprint(w, `<!doctype html><html><body>Fixture Post label</body></html>`)
 		case r.URL.Path == postInquiry:
-			fmt.Fprint(w, `{"returns":{"status":200},"entries":{"total_price":870628,"total_weight":2500}}`)
+			weight := parsed["package_weight"].(float64)
+			for _, item := range parsed["products"].([]any) {
+				product := item.(map[string]any)
+				weight += product["weight"].(float64) * product["count"].(float64)
+			}
+			if weight < 50 {
+				fmt.Fprint(w, `{"returns":{"status":1517}}`)
+				return
+			}
+			fmt.Fprintf(w, `{"returns":{"status":200},"entries":{"total_price":870628,"total_weight":%.0f}}`, weight)
 		case strings.HasSuffix(r.URL.Path, "/check-price/"):
 			if parsed["shop_id"] == "central-fixture" {
 				fmt.Fprint(w, strings.ReplaceAll(tapinBodyCheckPriceOK, "618636", "810000"))
@@ -451,12 +460,13 @@ func tapinTestSetup(t *testing.T) *tapinRepos {
 		`INSERT INTO warehouses (id, name, province_name, city_name) VALUES ('wh-central','انبار مرکزی تهران','تهران','تهران')`,
 		// sup-tapin's default warehouse sits in Tehran (province 1, city 1).
 		`INSERT INTO supplier_warehouses (id, supplier_id, name, province_name, city_name, tapin_province_id, tapin_city_id) VALUES ('swh-tapin','sup-tapin','انبار تأمین‌کننده','تهران','تهران',1,1)`,
-		// p-tapin: unweighed (500 g fallback), direct, price 2,000,000 Toman.
+		// p-tapin: 500 g recorded for registrations without a selected SKU.
 		`INSERT INTO products (id,title,slug,category_slug,supplier_id,original_price,supplier_base_cost,platform_margin,is_original,stock,image_url,description,warehouse_name,preparation_days,supplier_warranty,is_featured,is_special_deal,fulfillment_method,supply_option,is_active,brand,spn_number) VALUES ('p-tapin','کالای تاپینی','tapin-good','digital','sup-tapin',2000000,1500000,0,TRUE,10,'img','desc','انبار تأمین‌کننده',1,'گارانتی',FALSE,FALSE,'supplier_direct','1day',TRUE,'برند',50000101)`,
 		// p-heavy: 4000 g weighed, direct, Tapin supplier (overweight tests).
 		`INSERT INTO products (id,title,slug,category_slug,supplier_id,original_price,supplier_base_cost,platform_margin,is_original,stock,image_url,description,warehouse_name,preparation_days,supplier_warranty,is_featured,is_special_deal,fulfillment_method,supply_option,is_active,brand,spn_number,weight_grams) VALUES ('p-heavy','کالای سنگین','heavy-good','digital','sup-tapin',3000000,2500000,0,TRUE,10,'img','desc','انبار تأمین‌کننده',1,'گارانتی',FALSE,FALSE,'supplier_direct','1day',TRUE,'برند',50000102,4000)`,
 		// p-plain: direct product of the UNCONNECTED supplier.
 		`INSERT INTO products (id,title,slug,category_slug,supplier_id,original_price,supplier_base_cost,platform_margin,is_original,stock,image_url,description,warehouse_name,preparation_days,supplier_warranty,is_featured,is_special_deal,fulfillment_method,supply_option,is_active,brand,spn_number,weight_grams) VALUES ('p-plain','کالای معمولی','plain-good','digital','sup-plain',1000000,800000,0,TRUE,10,'img','desc','انبار تأمین‌کننده',1,'گارانتی',FALSE,FALSE,'supplier_direct','1day',TRUE,'برند',50000103,1000)`,
+		`UPDATE products SET weight_grams=500 WHERE id='p-tapin'`,
 		// v-tapin: p-tapin's variant, 2500 g, 150x150x100 mm (P0).
 		`INSERT INTO product_variants (id, product_id, spnc, spnc_number, variant_name, is_default, stock, weight_grams, length_mm, width_mm, height_mm) VALUES ('33333333-3333-3333-3333-333333333333','p-tapin','TAPINV1',50000201,'پیش‌فرض',TRUE,10,2500,150,150,100)`,
 		// p-central: warehouse product, 1000 g.

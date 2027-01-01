@@ -77,6 +77,7 @@ type shippingQuoteLine struct {
 	VariantID           string
 	Quantity            int
 	Fulfillment         string
+	DirectEnabled       bool
 	SupplierID          string
 	ItemIndex           int
 	WarehouseID         string
@@ -417,7 +418,8 @@ func resolveQuoteLines(ctx context.Context, catalogRepo interface {
 		}
 		line := shippingQuoteLine{
 			ProductID: it.ProductID, VariantID: it.VariantID, Quantity: it.Quantity,
-			Fulfillment: itemRouting, SupplierID: prod.SupplierID, Warehouse: prod.WarehouseName,
+			DirectEnabled: methodsBySupplier[prod.SupplierID]["direct"] == "enabled",
+			Fulfillment:   itemRouting, SupplierID: prod.SupplierID, Warehouse: prod.WarehouseName,
 			UnitPriceToman: prod.OriginalPrice,
 		}
 		if prod.WeightGrams != nil {
@@ -561,6 +563,7 @@ func resolveQuoteOrigins(ctx context.Context, db *sql.DB, lines []shippingQuoteL
 	pools := make([]inventoryPool, len(lines))
 	poolVariants := make(map[selection]string)
 	totals := make(map[inventoryPool]int)
+	supplierOnly := make(map[inventoryPool]bool)
 	for i := range lines {
 		resolved, err := repository.ResolveLegacyPurchaseVariant(ctx, db, lines[i].ProductID, lines[i].VariantID)
 		if err != nil {
@@ -578,6 +581,20 @@ func resolveQuoteOrigins(ctx context.Context, db *sql.DB, lines []shippingQuoteL
 			poolVariants[selected] = variant
 		}
 		key := inventoryPool{product: line.ProductID, variant: variant, routing: line.Fulfillment}
+		if key.routing == "warehouse" && line.DirectEnabled && line.SupplierID != "" {
+			only, checked := supplierOnly[key]
+			if !checked {
+				only, err = repository.SupplierOnlyStock(ctx, db, key.product, key.variant)
+				if err != nil {
+					return nil, err
+				}
+				supplierOnly[key] = only
+			}
+			if only {
+				key.routing = "supplier_direct"
+				lines[i].Fulfillment = key.routing
+			}
+		}
 		pools[i] = key
 		if line.Quantity <= 0 || totals[key] > int(^uint(0)>>1)-line.Quantity {
 			return nil, repository.ErrInsufficientInventory

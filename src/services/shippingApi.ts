@@ -319,6 +319,13 @@ export class QuoteSession {
         if (code === 'shipping_address_required') {
           this.status = 'warning';
           this.message = INCOMPLETE_ADDRESS_MESSAGE;
+        } else if (code === 'inventory_origin_unavailable') {
+          this.status = 'error';
+          this.message = 'برای تعداد انتخاب‌شده موجودی قابل ارسال پیدا نشد. تعداد کالاها را بررسی کنید یا با فروشگاه تماس بگیرید.';
+        } else if (e?.body?.tapinError === true) {
+          this.status = 'error';
+          this.message = typeof code === 'string' && /^(وزن یا ابعاد |وزن، ابعاد |استان\/شهر مقصد |استعلام هزینهٔ پست |اتصال تاپین انبار مبدأ )/.test(code)
+            ? code : 'استعلام هزینهٔ ارسال از تاپین انجام نشد. دوباره تلاش کنید یا با فروشگاه تماس بگیرید.';
         } else if (code === 'shipping_unavailable') {
           this.status = 'error';
           this.message = 'قیمت ارسال در دسترس نیست؛ لطفاً چند لحظه دیگر دوباره تلاش کنید.';

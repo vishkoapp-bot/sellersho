@@ -220,7 +220,7 @@ func (r *CatalogRepository) GetProducts(ctx context.Context, filter ProductFilte
 	query := fmt.Sprintf(`
 		SELECT p.id, p.title, p.slug, COALESCE(p.category_slug, ''), COALESCE(p.supplier_id, ''), p.original_price,
 		       p.supplier_base_cost, p.platform_margin, p.is_original, p.stock,
-		       COALESCE(p.image_url, ''), COALESCE(p.description, ''), p.warehouse_name,
+		       COALESCE(p.image_url, ''), COALESCE(p.description, ''), `+productWarehouseLabelSQL+`,
 		       p.preparation_days, COALESCE(p.supplier_warranty, ''), p.is_featured, p.is_special_deal,
 		       COALESCE(p.fulfillment_method, 'warehouse'),
 		       COALESCE(p.supply_option, '1day'),
@@ -274,7 +274,7 @@ func (r *CatalogRepository) getProductsByIDsQ(ctx context.Context, q catalogQuer
 	rows, err := q.QueryContext(ctx, `
 		SELECT p.id, p.title, p.slug, COALESCE(p.category_slug, ''), COALESCE(p.supplier_id, ''), p.original_price,
 		       p.supplier_base_cost, p.platform_margin, p.is_original, p.stock,
-		       COALESCE(p.image_url, ''), COALESCE(p.description, ''), p.warehouse_name,
+		       COALESCE(p.image_url, ''), COALESCE(p.description, ''), `+productWarehouseLabelSQL+`,
 		       p.preparation_days, COALESCE(p.supplier_warranty, ''), p.is_featured, p.is_special_deal,
 		       COALESCE(p.fulfillment_method, 'warehouse'),
 		       COALESCE(p.supply_option, '1day'),
@@ -309,12 +309,32 @@ func (r *CatalogRepository) getProductsByIDsQ(ctx context.Context, q catalogQuer
 	return products, rows.Err()
 }
 
+// Always resolve supplier pickup display text within the product owner.
+// Stale snapshots (including IDs left by old imports) are not warehouse names.
+// Keep the original ID for allocation, authorization, and provider requests.
+// Live sellable lots take precedence over the configured origin: changing
+// that setting does not physically transfer existing stock between sites.
+const productWarehouseLabelSQL = `COALESCE((
+ SELECT string_agg(DISTINCT COALESCE(sw.name,w.name),'، ' ORDER BY COALESCE(sw.name,w.name))
+ FROM inventory_balances b
+ LEFT JOIN supplier_warehouses sw ON b.location_type='supplier' AND sw.id=b.supplier_warehouse_id
+   AND sw.supplier_id=p.supplier_id AND b.supplier_id=p.supplier_id AND sw.is_active
+ LEFT JOIN warehouses w ON b.location_type IN ('warehouse','bin') AND w.id=b.warehouse_id AND w.is_active
+ WHERE b.product_id=p.id AND b.status='sellable' AND b.quantity>0
+),CASE
+ WHEN p.fulfillment_method='supplier_direct' OR p.warehouse_name ~* '^(supplier-warehouse:|swh-)'
+ THEN COALESCE((SELECT NULLIF(BTRIM(sw.name),'') FROM supplier_warehouses sw
+   WHERE sw.supplier_id=p.supplier_id AND sw.is_active
+     AND sw.id=COALESCE(NULLIF(p.origin_supplier_warehouse_id,''),REPLACE(p.warehouse_name,'supplier-warehouse:',''))),
+   'انبار تأمین‌کننده')
+ ELSE COALESCE(p.warehouse_name,'') END)`
+
 // GetProductByID retrieves a single product by ID or Slug with associated niche IDs
 func (r *CatalogRepository) GetProductByID(ctx context.Context, idOrSlug string) (*domain.Product, error) {
 	query := `
 		SELECT p.id, p.title, p.slug, COALESCE(p.category_slug, ''), p.supplier_id, p.original_price,
 		       p.supplier_base_cost, p.platform_margin, p.is_original, p.stock,
-		       COALESCE(p.image_url, ''), COALESCE(p.description, ''), p.warehouse_name,
+		       COALESCE(p.image_url, ''), COALESCE(p.description, ''), ` + productWarehouseLabelSQL + `,
 		       p.preparation_days, COALESCE(p.supplier_warranty, ''), p.is_featured, p.is_special_deal,
 		       COALESCE(p.fulfillment_method, 'warehouse'),
 		       COALESCE(p.supply_option, '1day'),
@@ -871,7 +891,7 @@ func (r *CatalogRepository) GetProductBySpn(ctx context.Context, spn int64) (*do
 	query := `
 		SELECT p.id, p.title, p.slug, COALESCE(p.category_slug, ''), p.supplier_id, p.original_price,
 		       p.supplier_base_cost, p.platform_margin, p.is_original, p.stock,
-		       COALESCE(p.image_url, ''), COALESCE(p.description, ''), p.warehouse_name,
+		       COALESCE(p.image_url, ''), COALESCE(p.description, ''), ` + productWarehouseLabelSQL + `,
 		       p.preparation_days, COALESCE(p.supplier_warranty, ''), p.is_featured, p.is_special_deal,
 		       COALESCE(p.fulfillment_method, 'warehouse'),
 		       COALESCE(p.supply_option, '1day'),

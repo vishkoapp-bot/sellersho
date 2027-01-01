@@ -14,7 +14,8 @@
 //   - direct enabled, warehouse NOT enabled  -> supplier_direct,
 //     whatever the product flag says;
 //   - both enabled                           -> the product flag
-//     decides;
+//     decides the preferred route. At allocation, a SKU stocked only
+//     by its supplier uses the approved direct method;
 //   - anything else (warehouse only, neither, no method rows at
 //     all)                                   -> warehouse.
 //

@@ -218,6 +218,7 @@ export interface PendingApprovalItem {
   targetId: string;
   title: string;
   requestedData: Record<string, unknown>;
+  warehouseNames?: Record<string, string>;
   requestedBy: string;
   status: 'pending' | 'approved' | 'rejected';
   createdAt: string;

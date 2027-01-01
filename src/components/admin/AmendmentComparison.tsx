@@ -125,6 +125,13 @@ function Value({ value, field, counterpart }: { value: unknown; field: string; c
   return <bdi>{['supplyOption','fulfillmentMethod'].includes(field) && has(meanings,text) ? meanings[text] : text}</bdi>;
 }
 
+export function warehouseDisplay(item: Pick<PendingApprovalItem, 'warehouseNames'>, field: string, value: unknown): unknown {
+  if (typeof value !== 'string' || !value) return value;
+  if (field !== 'supplierWarehouseId' && field !== 'warehouseId' && !(field === 'warehouse' && value.startsWith('swh-'))) return value;
+  const names = item.warehouseNames;
+  return names && Object.hasOwn(names, value) && names[value]?.trim() || 'انبار در دسترس نیست';
+}
+
 export function AmendmentComparison({ item, label }: { item: PendingApprovalItem; label: (key: string) => string }) {
   const groups = amendmentGroups(item.requestedData);
   const changes = groups.flatMap(group => group.rows.map(row => {
@@ -174,8 +181,8 @@ export function AmendmentComparison({ item, label }: { item: PendingApprovalItem
             <small className="review-change-label">{after === undefined ? 'حذف‌شده' : before === undefined ? 'افزوده‌شده' : 'تغییریافته'}</small>
           </h4>
           <div className="mt-2 grid grid-cols-2 gap-2 whitespace-pre-wrap tabular-nums">
-            <div className="min-w-0 p-2"><Value field={field} value={before} counterpart={after} /></div>
-            <div className="review-proposed min-w-0 p-2 font-bold"><Value field={field} value={after} counterpart={before} /></div>
+            <div className="min-w-0 p-2"><Value field={field} value={warehouseDisplay(item, field, before)} counterpart={after} /></div>
+            <div className="review-proposed min-w-0 p-2 font-bold"><Value field={field} value={warehouseDisplay(item, field, after)} counterpart={before} /></div>
           </div>
           {changes[index + 1]?.group !== group && <>
             {group.variant && <p className="break-all text-sm">شناسهٔ تنوع · <bdi>{group.variant}</bdi></p>}

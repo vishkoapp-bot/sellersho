@@ -1,8 +1,8 @@
 import { StorefrontCatalogue } from './StorefrontCatalogue';
 import { StorefrontHero } from './StorefrontHero';
-import { storeDisplayName } from './templateContent';
-import React, { useId, useState } from 'react';
-import { ArrowLeft, LayoutGrid, Package, Star } from 'lucide-react';
+import { automaticStoreAbout, storeDisplayName } from './templateContent';
+import React, { useContext, useEffect, useId, useState } from 'react';
+import { ArrowLeft, LayoutGrid, Plus, Minus, Headphones, Truck, Package, LockKeyhole, Leaf, Mountain, Sun, Sprout } from 'lucide-react';
 import type { Product } from '../../../types';
 import type { StorefrontTemplateProps, TemplateConfig } from './templateTypes';
 import {
@@ -14,40 +14,27 @@ import {
   storefrontProducts,
 } from './templateTypes';
 import {
-  BannerRow,
+  StorefrontBrandLink,
   DealsSection,
   TimedDealsSection,
-  BrandsRail,
-  BestsellersSection,
   TrustStripSection,
   DiscountedSection,
-  AboutSection,
   TopRatedSection,
   CampaignSection,
-  FaqSection,
   TestimonialsSection,
-  LookbookSection,
   groupProductsByCategory,
   StorefrontCategoryLink,
 } from './StoreSections';
 import type { CategoryGroup } from './StoreSections';
 import { TemplateProductGrid } from './TemplateProductGrid';
-import { activeStoreSlugOf, useStore } from '../../../context/StoreContext';
+import { useStore } from '../../../context/StoreContext';
 import { formatPrice, toPersianDigits } from '../../../utils/formatters';
 import { cardPriceOf } from '../../../utils/cardPrice';
-import { buildProductUrl } from '../../../utils/routing';
-import { followStoreLink, followStoreSection } from '../../../utils/followStoreLink';
+import { catalogApi } from '../../../services/catalogApi';
+import { mapBackendProduct } from '../../../context/ProductContext';
+import { StorefrontLink, StorefrontLinkContext } from '../StorefrontLinks';
+import { resolveStorefrontTarget } from './templateDestinations';
 import { FallbackImage } from '../../common/FallbackImage';
-
-// Config-driven storefront: sections render in the order and
-// enablement stored in the resolved template config (template
-// blueprint merged under the seller's saved config); every text,
-// image and link comes from the seller-editable custom config or
-// the store's own data — nothing is hardcoded per store.
-//
-// Modern identity: warm paper background, editorial split hero,
-// image-led category mosaic and a large featured spotlight card —
-// a calm, premium D2C boutique feel on top of the shared sections.
 
 const productImage = (p: Product): string => {
   const fromField = (p.image || '').trim();
@@ -69,10 +56,7 @@ function CategoryMosaic({ groups, config, hasCatalogue }: {
   const shown = groups.slice(0, customCount(config, 'categoriesCount', 8));
   return (
     <section id="categoryRail" data-testid="store-category-mosaic" aria-label="دسته‌بندی‌ها" className="modern-section">
-      <div className="modern-section-heading">
-        <h2>{customText(config, 'categoriesTitle', 'دسته‌بندی‌ها')}</h2>
-        {hasCatalogue && <a href="#products" className="modern-text-link" onClick={followStoreSection}>فهرست کالاها <ArrowLeft size={16} aria-hidden="true" /></a>}
-      </div>
+      <h2 className={customText(config, 'categoriesTitle', '') === 'دسته‌بندی‌ها' ? 'sr-only' : ''}>{customText(config, 'categoriesTitle', 'دسته‌بندی‌ها')}</h2>
       <div className="modern-category-grid" id={categoriesId} data-single={shown.length === 1} data-expanded={expanded}>
         {shown.map(group => {
           const images = [group.image, ...group.products.map(productImage)];
@@ -99,49 +83,100 @@ function CategoryMosaic({ groups, config, hasCatalogue }: {
   );
 }
 
-function FeaturedSpotlight({ products, config }: { products: Product[]; config: TemplateConfig }) {
-  const { currentStore, routeStoreSlug, openProductDetail } = useStore();
-  const [featured, ...rest] = products.filter(product => product.featured).slice(0, customCount(config, 'featuredCount', 10));
-  const lead = featured ?? products.find(product => product.stock > 0 && productImage(product));
-  if (!lead) return null;
-  const price = cardPriceOf(lead);
-  const href = buildProductUrl(lead, activeStoreSlugOf({ currentStore, routeStoreSlug }) ?? undefined);
-  return (
-    <section id="featured" data-testid="store-featured" className="modern-section">
-      <div className="modern-section-heading">
-        <h2>{customText(config, 'featuredTitle', featured ? 'کالاهای منتخب' : 'نگاهی به کالاهای ویترین')}</h2>
-      </div>
-      <article className="modern-spotlight">
-        <div className="modern-spotlight-image product-media-surface">
-          <FallbackImage productMedia srcs={[productImage(lead), ...(lead.images ?? [])]} width={650} height={500} alt=""
-            loading="lazy" fallback={<Package size={44} strokeWidth={1.3} aria-hidden="true" />} />
-        </div>
-        <div className="modern-spotlight-copy">
-          <h3>{lead.title}</h3>
-          {lead.description && <p className="line-clamp-3">{lead.description}</p>}
-          {lead.rating > 0 && <p className="flex items-center gap-1.5">
-            <Star size={15} aria-hidden="true" />
-            امتیاز {toPersianDigits(lead.rating)} از ۵
-            {lead.reviewsCount > 0 && ` (${toPersianDigits(lead.reviewsCount)} دیدگاه)`}
-          </p>}
-          <div className="modern-spotlight-price">
-            <strong>{formatPrice(price.price)} <small>تومان</small></strong>
-            {price.discountPercent > 0 && price.originalPrice > price.price &&
-              <del>{formatPrice(price.originalPrice)} تومان</del>}
-          </div>
-          <a href={href} onClick={event => followStoreLink(event, () => openProductDetail(lead))} className="modern-text-link">
-            مشاهدهٔ جزئیات کالا <ArrowLeft size={18} aria-hidden="true" />
-          </a>
-        </div>
-      </article>
-      {rest.length > 0 && <TemplateProductGrid products={rest} columnsClass="grid-cols-2 lg:grid-cols-4" />}
-    </section>
-  );
+function Merchandising({ products, config, tabs = false }: { products: Product[]; config: TemplateConfig; tabs?: boolean }) {
+  const [tab, setTab] = useState(0);
+  const custom = templateCustom(config);
+  const featured = products.filter(p => p.featured);
+  const choices = custom.picks?.length
+    ? custom.picks.flatMap(item => products.filter(p => 'product:' + p.id === item.link))
+    : [...featured, ...products.filter(p => !p.featured)];
+  const rails = tabs ? [
+    { title: customText(config,'bestSellersTitle','پرفروش‌ها'), items: products.filter(p => p.salesCount).sort((a,b) => (b.salesCount || 0) - (a.salesCount || 0)) },
+    { title: 'محبوب‌ترین‌ها', items: products.filter(p => p.rating > 0).sort((a,b) => b.rating - a.rating) },
+    { title: 'تازه‌ها', items: products },
+  ].filter(rail => rail.items.length) : [{ title: customText(config,'featuredTitle','انتخاب‌های فروشگاه'), items: choices }];
+  const current = rails[tab] || rails[0];
+  if (!current?.items.length) return null;
+  const shown = Array.from(new Set(current.items)).slice(0, customCount(config, tabs ? 'bestsellersCount' : 'featuredCount', 4));
+  const id = tabs ? 'bestsellers' : 'featured';
+  return <section className="modern-section" id={id} data-testid={'store-' + id}>
+    <div className="nava-heading">
+      {tabs ? <div className="nava-tabs">{rails.map((rail,i) =>
+        <button type="button" key={i} aria-pressed={current === rail} onClick={() => setTab(i)}>{rail.title}</button>)}</div> :
+        <><h2>{current.title}</h2><StorefrontLink to="#products" inactive="hide">مشاهده همه <ArrowLeft size={18}/></StorefrontLink></>}
+    </div>
+    <TemplateProductGrid products={shown} columnsClass="nava-row" />
+  </section>;
+}
+
+function Collection({ config, products }: { config: TemplateConfig; products: Product[] }) {
+  const context = useContext(StorefrontLinkContext);
+  const [open,setOpen] = useState<number>();
+  const c = templateCustom(config);
+  if (!c.lookbookImage && !c.lookbookTitle) return null;
+  const compact = c.lookbookImage === '/templates/modern/look.webp' && (c.pins ?? []).every(p => Number(p.x) >= 28 && Number(p.x) <= 72);
+  return <section id="lookbook" data-compact={compact} data-testid="store-lookbook" className="nava-look"
+    onKeyDown={e => { if (e.key === 'Escape') setOpen(undefined); }}>
+    <div className="nava-scene">
+      {c.lookbookImage && <img loading="lazy" src={c.lookbookImage} alt="" />}
+      {c.lookbookImage && c.pins?.map(({ link, x, y },i) => {
+        const target = context && resolveStorefrontTarget(link, context.scope);
+        if (target?.kind !== 'product') return null;
+        const p = target.product ?? products.find(product => 'product:' + product.id === link);
+        return <div key={i} className="nava-pin" style={{ '--pin-x': x+'%', '--pin-y': y+'%' } as React.CSSProperties}>
+          <button type="button" aria-label={p?.title || 'مشاهده محصول'} aria-expanded={open === i}
+            onClick={() => setOpen(open === i ? undefined : i)}>{open === i ? <Minus/> : <Plus/>}</button>
+          {open === i && <div className="nava-pop" style={{ [Number(y) > 45 ? 'bottom' : 'top']: '110%', transform: 'translateX(-'+x+'%)' }}>
+            {p && <>{productImage(p) && <img loading="lazy" src={productImage(p)} alt=""/>}<strong>{p.title}</strong><p>{formatPrice(cardPriceOf(p).price)} تومان</p></>}
+            <StorefrontLink to={link} className="nava-cta">مشاهده محصول <ArrowLeft size={15}/></StorefrontLink>
+          </div>}
+        </div>;
+      })}
+    </div>
+    <div className="nava-story"><h2>{c.lookbookTitle}</h2><p>{c.lookbookSubtitle}</p>
+      <StorefrontLink to={c.lookbookLink} inactive="hide" className="nava-cta">مشاهده مجموعه <ArrowLeft size={18}/></StorefrontLink>
+    </div>
+  </section>;
+}
+
+function StoreServices() {
+  const { setIsTrackingModalOpen, openStaticPage } = useStore();
+  const preview = useContext(StorefrontLinkContext)?.preview;
+  return <div className="nava-services" id="trustStrip">
+    <span><LockKeyhole/>پرداخت امن</span><span><Truck/>ارسال سفارش</span>
+    <button type="button" onClick={() => !preview && openStaticPage('faq')}><Headphones/>راهنمای خرید</button>
+    <button type="button" onClick={() => !preview && setIsTrackingModalOpen(true)}><Package/>پیگیری سفارش</button>
+  </div>;
+}
+
+// Resolve a bounded set of selected items outside the first catalog page using this store's prices.
+function useSelectedProducts(items: Product[], config: TemplateConfig, store: StorefrontTemplateProps['store']) {
+  const scope = useContext(StorefrontLinkContext);
+  const custom = templateCustom(config);
+  const ids = [...new Set([...(custom.picks || []), ...(custom.pins || [])].map(p => p.link.slice(8)))]
+    .filter(id => scope?.scope.publishedIds.has(id) && !scope.scope.productMap.has(id));
+  const key = scope?.preview || !ids.length ? '' : JSON.stringify([store.id,store.slug,ids]);
+  const [extra,setExtra] = useState<{key:string; items:Product[]}>();
+  useEffect(() => {
+    if (!key) return;
+    let cancelled = false;
+    const [,slug,missing] = JSON.parse(key) as [string,string,string[]];
+    void Promise.all(missing.map(async id => {
+      try {
+        const product = mapBackendProduct(await catalogApi.getProductById(id, slug));
+        return product.id === id ? [product] : [];
+      } catch { return []; }
+    })).then(results => { if (!cancelled) setExtra({key,items:results.flat()}); });
+    return () => { cancelled = true; };
+  }, [key]);
+  return extra?.key === key ? items.concat(storefrontProducts(store,extra.items)) : items;
 }
 
 export const ModernTemplate: React.FC<StorefrontTemplateProps> = ({ store, products, accentColor, config, categories, productFeed }) => {
   const cfg = resolveTemplateConfig('tpl-modern-1', config);
   const items = storefrontProducts(store, products);
+  const selected = useSelectedProducts(items, cfg, store);
+  const { faqItems = [] } = useContext(StorefrontLinkContext) || {};
   const order = orderedEnabledSections(cfg);
   const custom = templateCustom(cfg);
   const seen = new Set<string>();
@@ -154,7 +189,7 @@ export const ModernTemplate: React.FC<StorefrontTemplateProps> = ({ store, produ
   const categoryGroups = groupProductsByCategory(items, categories, custom.categoryOverrides);
 
   const hasCatalogue = order.includes('products') || order.includes('allProducts');
-  const renderHero = () => <StorefrontHero store={store} config={cfg} products={items} />;
+  const renderHero = () => <StorefrontHero modern store={store} config={cfg} products={items} />;
 
   const renderSection = (key: string): React.ReactNode => {
     switch (key) {
@@ -164,38 +199,56 @@ export const ModernTemplate: React.FC<StorefrontTemplateProps> = ({ store, produ
       case 'heroSlides':
         return once('hero') ? renderHero() : null;
       case 'trustStrip':
-        return <TrustStripSection store={store} config={cfg} />;
+        return <><StoreServices/><TrustStripSection store={store} config={cfg} /></>;
       case 'categoryRail':
         return <CategoryMosaic groups={categoryGroups} config={cfg} hasCatalogue={hasCatalogue} />;
       case 'banners':
       case 'promo':
-        return once('banners') ? <BannerRow config={cfg} /> : null;
+        return once('banners') && custom.banners?.some(b => b.image) ? <section id="banners" data-testid="store-banners" className="nava-promos">
+          {custom.banners.filter(b => b.image).map((b,i) => <StorefrontLink key={i} to={b.link} inactive="container" className="nava-promo">
+            <img loading="lazy" src={b.image} alt={b.title || ''}/>
+            <div><h2>{b.title}</h2>{b.link && <span>مشاهده مجموعه <ArrowLeft size={17}/></span>}</div>
+          </StorefrontLink>)}
+        </section> : null;
       case 'deals':
         return <DealsSection products={items} config={cfg} accentColor={accentColor} />;
       case 'timedDeals':
         return <TimedDealsSection store={store} products={items} config={cfg} accentColor={accentColor} />;
       case 'brands':
-        return <BrandsRail products={items} config={cfg} accentColor={accentColor} />;
+        {
+          const brands = [...new Set(items.map(p => p.brand?.trim()).filter((b): b is string => !!b))];
+          return brands.length ? <section className="nava-brands" id="brands" data-testid="store-brands">
+            <h2>{custom.brandsTitle}</h2>{brands.map((brand,i) => {
+              const Icon = [Leaf, Mountain, Sun, Sprout][i%4];
+              const body = <><Icon/>{brand}</>;
+              return hasCatalogue ? <StorefrontBrandLink key={brand} brand={brand}>{body}</StorefrontBrandLink> : <span key={brand}>{body}</span>;
+            })}</section> : null;
+        }
       case 'featured':
-        return <FeaturedSpotlight products={items} config={cfg} />;
+        return <Merchandising products={selected} config={cfg} />;
       case 'bestsellers':
-        return <BestsellersSection products={items} config={cfg} accentColor={accentColor} />;
+        return <Merchandising tabs products={items} config={cfg} />;
       case 'discounted':
         return <DiscountedSection products={items} config={cfg} accentColor={accentColor} />;
       case 'topRated':
         return <TopRatedSection products={items} config={cfg} accentColor={accentColor} />;
       case 'about':
         return (
-          <AboutSection store={store} products={items} categories={categories} config={cfg} accentColor={accentColor} />
+          <section id="about" className="nava-about" data-testid="store-about">
+            <div><h2>{custom.storyHeading || 'درباره ' + storeDisplayName(store)}</h2><p>{custom.storyCaption}</p>
+            <details><summary>داستان ما <ArrowLeft size={18}/></summary>{automaticStoreAbout(store,items,categories)}</details></div>
+            {custom.storyPhoto && <img src={custom.storyPhoto} alt="" loading="lazy"/>}
+          </section>
         );
       case 'campaign':
         return <CampaignSection store={store} products={items} config={cfg} accentColor={accentColor} />;
       case 'testimonials':
         return <TestimonialsSection store={store} config={cfg} accentColor={accentColor} />;
       case 'faq':
-        return <FaqSection config={cfg} accentColor={accentColor} />;
+        return faqItems.length ? <section id="faq" data-testid="store-faq"><h2>{custom.faqTitle || 'پرسش‌های متداول'}</h2>
+          {faqItems.map(({q,a}) => <details key={q}><summary>{q} <Plus size={18}/></summary><p>{a}</p></details>)}</section> : null;
       case 'lookbook':
-        return <LookbookSection config={cfg} accentColor={accentColor} />;
+        return <Collection config={cfg} products={selected}/>;
       case 'products':
       case 'allProducts':
         return once('products') ? (

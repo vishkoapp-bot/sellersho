@@ -290,7 +290,9 @@ export const AppContent: React.FC = () => {
   return (
     <div className="min-h-screen bg-[#f8f6ef] flex justify-center text-slate-800 antialiased font-sans">
       <SeoManager />
-      <div className={shellClass}>
+      <div className={shellClass} data-nava={currentStore?.ownerType === 'dropshipper' && (routeStoreSlug || activeView === 'seller_storefront') && (currentStore.templateId || 'tpl-modern-1') === 'tpl-modern-1' ? 'true' : undefined}
+        style={currentStore?.templateId === 'tpl-modern-1' && typeof currentStore.templateConfig?.accentColor === 'string' && /^#[a-f0-9]{6}$/i.test(currentStore.templateConfig.accentColor)
+          ? { '--tpl-accent': currentStore.templateConfig?.accentColor } as React.CSSProperties : undefined}>
         {/* Developer & Multi-Role Navigation Bar */}
         <RoleSwitcherBar />
 

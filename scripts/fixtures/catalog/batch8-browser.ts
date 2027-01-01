@@ -66,6 +66,10 @@ export function batch8Browser({
     editorialBanner = await readFile('public/storefront/campaigns/selersho-editorial-digital-v1.webp');
     images = new Map(await Promise.all(['hero.webp', 'knitwear.webp', 'categories.webp'].map(async file =>
       [`/templates/fashion/${file}`, await readFile(`public/templates/fashion/${file}`)] as const)));
+    for (const id of ['hero','mobile','glasses','travel','look','about']) {
+      const path = '/templates/modern/' + id + '.webp';
+      images.set(path, await readFile(join('public',path)));
+    }
     images.set('/static/uploads/stores/fixture-upload.webp', images.get('/templates/fashion/hero.webp')!);
     for (const path of extraImages) images.set(path, await readFile(join('public', path)));
     if (inlineVazirmatn) {

@@ -7,28 +7,27 @@ const storefront = '/store/batch-eight-store';
 const items = '#products [data-testid="product-item"]';
 const buyPanel = '.storefront-buy-panel:not(.storefront-buy-panel--floating)';
 const themes = {
-  modern: 'rgb(247, 247, 241)',
+  modern: 'rgb(255, 250, 245)',
   electronic: 'rgb(250, 246, 239)',
   tech: 'rgb(242, 246, 248)',
   digikala: 'rgb(248, 246, 244)',
 };
 
-test('Modern makes categories and the catalogue reachable early on narrow screens with an older layout', () =>
+test('Modern respects the merchant order while keeping category links accessible', () =>
   visit(`${storefront}?template=modern&modern-support-order`, 320, async page => {
     await page.waitForSelector(items);
     await page.waitForSelector('[data-testid="store-faq"]');
     await page.waitForSelector('[data-testid="store-trust-badges"]');
     const order = await page.$$eval('.modern-sections > [data-testid]', sections =>
       sections.map(section => section.getAttribute('data-testid')));
-    assert.deepEqual(order.slice(0, 5), ['store-hero-slider', 'store-category-mosaic', 'store-products', 'store-featured', 'store-trust-badges']);
+    assert.deepEqual(order.slice(0, 5), ['store-trust-badges', 'store-featured', 'store-faq', 'store-products', 'store-hero-slider']);
     assert.match(await page.$eval('#faq', node => node.textContent ?? ''), /پرسش سراسری/);
     assert.doesNotMatch(await page.$eval('main.modern-showcase', node => node.textContent ?? ''), /امکان پیگیری سفارش|ارسال چقدر طول می‌کشد/);
-    assert.equal(order.at(-1), 'store-faq');
+    assert.ok(order.includes('store-lookbook'));
     assert.equal(await page.$('[data-testid="store-newsletter"]'), null);
     const category = 'a.modern-category';
     assert.equal(await page.$$eval(category, cards => cards.filter(card => card.getClientRects().length).length), 4);
-    const start = await page.$eval('#products', section => section.getBoundingClientRect().top);
-    assert.ok(start < await page.evaluate(() => innerHeight - 60), `catalogue starts at ${start}px`);
+    assert.ok(await page.$('header a[href$="#products"], header nav a[href$="#products"]'));
     await page.click('.modern-category-expand');
     assert.equal(await page.$$eval(category, cards => cards.filter(card => card.getClientRects().length).length), 7);
     await page.click(`${category}[data-category="کتاب"]`);

@@ -3,7 +3,7 @@ import { useStore } from '../../context/StoreContext';
 import { mapBackendProduct } from '../../context/ProductContext';
 import { catalogApi } from '../../services/catalogApi';
 import type { Product } from '../../types';
-import { Store, Home, LayoutGrid, User, X, Heart, ShoppingBag } from 'lucide-react';
+import { ArrowUp, Store, Home, LayoutGrid, User, X, Heart, ShoppingBag } from 'lucide-react';
 import { orderedEnabledSections, resolveTemplateConfig, storefrontProducts } from './templates/templateTypes';
 import { ProductCard } from '../ProductCard';
 import { pathForView } from '../../utils/routing';
@@ -22,7 +22,7 @@ interface SellerStorefrontFooterProps {
 }
 
 export const SellerStorefrontFooter: React.FC<SellerStorefrontFooterProps> = ({ variant = 'modern', storeProducts }) => {
-  const { currentStore, openStaticPage, toPersianDigits, products, activeView, setActiveView } = useStore();
+  const { setIsTrackingModalOpen, currentStore, openStaticPage, toPersianDigits, products, activeView, setActiveView } = useStore();
   // FIX 22: live storefront footer «محصولات» opens an in-page
   // «همه محصولات» modal (no navigation); empty stores show 0 items
   // + «هنوز محصولی در این فروشگاه ثبت نشده است.».
@@ -108,6 +108,13 @@ export const SellerStorefrontFooter: React.FC<SellerStorefrontFooterProps> = ({ 
           <button onClick={() => openStaticPage('privacy')}>حریم خصوصی</button>
           <button onClick={() => openStaticPage('faq')}>سوالات متداول</button>
         </nav>
+        {templateId === 'tpl-modern-1' && <>
+          {config.custom?.showGuide !== false && <div className="nava-guide"><strong>{config.custom?.footerTitle || 'راهنمای خرید'}</strong>
+            <button onClick={() => setIsTrackingModalOpen(true)}>پیگیری سفارش</button>
+            <a href={pathForView('customer_profile', {storeSlug:currentStore.slug})}>حساب کاربری</a>
+          </div>}
+          <button className="nava-up" type="button" aria-label="بازگشت به بالا" onClick={scrollToTop}><ArrowUp/></button>
+        </>}
       </div>
     </footer> : <footer className="rounded-t-[32px] mt-2" style={{ backgroundColor: '#1C1917' }}>
       <div className="px-6 pt-8 pb-[84px]">
@@ -207,13 +214,13 @@ export const StorefrontBottomNav: React.FC = () => {
   const storeSlug = currentStore.slug;
   const tabs = [
     { label: 'خانه', Icon: Home, href: homePath, active: activeView === 'seller_storefront' && !atProducts, view: 'seller_storefront' as const },
-    ...(hasCatalogue ? [{ label: 'کالاها', Icon: LayoutGrid, href: homePath + '#products', active: activeView === 'seller_storefront' && atProducts, view: 'seller_storefront' as const }] : []),
-    { label: 'علاقه‌مندی‌ها', Icon: Heart, href: pathForView('customer_wishlist', { storeSlug }), active: activeView === 'customer_wishlist', view: 'customer_wishlist' as const },
+    ...(hasCatalogue ? [{ label: templateId === 'tpl-modern-1' ? 'دسته‌ها' : 'کالاها', Icon: LayoutGrid, href: homePath + '#products', active: activeView === 'seller_storefront' && atProducts, view: 'seller_storefront' as const }] : []),
+    ...(templateId === 'tpl-modern-1' ? [] : [{ label: 'علاقه‌مندی‌ها', Icon: Heart, href: pathForView('customer_wishlist', { storeSlug }), active: activeView === 'customer_wishlist', view: 'customer_wishlist' as const }]),
     { label: 'حساب من', Icon: User, href: pathForView('customer_profile', { storeSlug }), active: activeView === 'customer_profile', view: 'customer_profile' as const },
   ];
   const tabClass = 'relative flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-lg px-0.5 text-[11px] font-bold';
   return (
-    <nav aria-label="منوی پایین ویترین" data-storefront-theme={templateId} className="fashion-bottom-nav fixed inset-x-0 bottom-0 z-30 border-t lg:hidden">
+    <nav aria-label="منوی پایین ویترین" data-storefront-theme={templateId} style={{ "--tpl-accent":config.accentColor || undefined } as React.CSSProperties} className="fashion-bottom-nav fixed inset-x-0 bottom-0 z-30 border-t lg:hidden">
       <div className="mx-auto flex max-w-lg items-stretch px-1 py-1.5">
         {tabs.slice(0, -1).map(({ label, Icon, href, active, view }) => {
           const isProducts = href.endsWith('#products');

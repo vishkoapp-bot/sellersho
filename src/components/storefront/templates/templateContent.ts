@@ -36,6 +36,7 @@ export function templateDestination(value: unknown): string {
 export function templateImage(value: unknown): string {
   if (!isString(value)) return '';
   if (/^\/templates\/fashion\/(?:hero|categories|knitwear)\.webp$/.test(value)) return value;
+  if (/^\/templates\/modern\/(?:hero|mobile|look|travel|glasses|about)\.webp$/.test(value)) return value;
   return isUploadPath(value, 'stores') ? value : '';
 }
 
@@ -72,6 +73,9 @@ export function automaticStoreAbout(store: Store, products: Product[], categorie
 
 // Each editable text key has a live policy limit and a block in the editor.
 const textFields = {
+  storyHeading: ['bannerTitle','about'], storyCaption: ['bannerSubtitle','about'],
+  faqTitle: ['bannerTitle','faq'], reviewsTitle: ['bannerTitle','testimonials'],
+  timedTitle: ['bannerTitle','timedDeals'], footerTitle: ['bannerTitle','footer'],
   announcementText: ['announcement', 'announcement'],
   heroTitle: ['bannerTitle', 'hero'], heroSubtitle: ['bannerSubtitle', 'hero'], heroCtaText: ['button', 'hero'],
   lookbookTitle: ['bannerTitle', 'lookbook'], lookbookSubtitle: ['bannerSubtitle', 'lookbook'],
@@ -103,7 +107,7 @@ export function cleanTemplateCustom(
     if (isString(value[key])) custom[key] = text(value[key], textFields[key][0]);
   }
   if (Object.hasOwn(value, 'logo')) custom.logo = storeLogo({}, value);
-  for (const key of ['heroImage', 'lookbookImage'] as const) {
+  for (const key of ['heroImage', 'heroMobileImage', 'storyPhoto', 'lookbookImage'] as const) {
     if (key in value) custom[key] = templateImage(value[key]);
   }
   for (const key of ['heroCtaLink', 'announcementLink', 'lookbookLink'] as const) {
@@ -115,10 +119,14 @@ export function cleanTemplateCustom(
       custom[key] = Math.min(count, key === 'categoriesCount' ? MAX_TEMPLATE_ITEMS : 50);
     }
   }
+  for (const key of ['showSearch','showRelated','showCartOffers','showMenuImage','showGuide'] as const) {
+    if (typeof value[key] === 'boolean') custom[key] = value[key];
+  }
   if (typeof value.heroAutoplay === 'boolean') custom.heroAutoplay = value.heroAutoplay;
   if (value.heroIntervalSeconds != null) custom.heroIntervalSeconds = slideInterval(value.heroIntervalSeconds);
   if (Array.isArray(value.heroSlides)) {
     custom.heroSlides = entries(value.heroSlides).map(slide => ({
+      ...(slide.mobileImage === undefined ? {} : { mobileImage: templateImage(slide.mobileImage) }),
       image: templateImage(slide.image), title: text(slide.title, 'bannerTitle'),
       subtitle: text(slide.subtitle, 'bannerSubtitle'), link: link(slide.link),
     }));
@@ -137,6 +145,15 @@ export function cleanTemplateCustom(
       }];
     });
   }
+  const productLink = (raw: unknown) => {
+    const dest = link(raw);
+    return dest.startsWith('product:') ? dest : '';
+  };
+  const coordinate = (raw: unknown) => typeof raw === 'string' && /^(100|[1-9]?\d)$/.test(raw) ? raw : '50';
+  if (Array.isArray(value.pins)) custom.pins = entries(value.pins).map(pin => ({
+    link: productLink(pin.link), x: coordinate(pin.x), y: coordinate(pin.y),
+  })).filter(pin => pin.link);
+  if (Array.isArray(value.picks)) custom.picks = entries(value.picks).map(item => ({ link: productLink(item.link) })).filter(item => item.link);
   return custom;
 }
 

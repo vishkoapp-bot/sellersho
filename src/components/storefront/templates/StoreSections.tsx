@@ -292,7 +292,7 @@ export const TimedDealsSection: React.FC<{
   return (
     <section id="timedDeals" data-testid="store-timed-deals" className="space-y-4 rounded-3xl border border-slate-200/60 bg-gradient-to-b from-slate-50 to-white p-4 shadow-sm">
       <div className="flex items-center justify-between">
-        <SectionTitle accentColor={accentColor}>{publicStoreText(widget.title) || 'پیشنهاد زمان‌دار'}</SectionTitle>
+        <SectionTitle accentColor={accentColor}>{templateCustom(config).timedTitle || publicStoreText(widget.title) || 'پیشنهاد زمان‌دار'}</SectionTitle>
         {countdown ? (
           <span className="rounded-full bg-slate-900 px-2.5 py-1 text-[11px] font-black text-white shadow-sm" dir="ltr">
             {countdown}
@@ -477,7 +477,7 @@ export const FaqSection: React.FC<{
 };
 export function TestimonialsSection({ store, config, accentColor }: { store: Store; config: TemplateConfig; accentColor: string }) {
   const preview = useContext(StorefrontLinkContext)?.preview;
-  return sectionEnabled(config, 'testimonials') ? <VerifiedStoreReviews storeId={store.id} accentColor={accentColor} preview={preview} /> : null;
+  return sectionEnabled(config, 'testimonials') ? <VerifiedStoreReviews title={templateCustom(config).reviewsTitle} storeId={store.id} accentColor={accentColor} preview={preview} /> : null;
 }
 
 // --- Lookbook (wide collection banner with overlaid title) ----------

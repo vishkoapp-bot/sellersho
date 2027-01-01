@@ -348,7 +348,7 @@ export const SellerTemplateTab: React.FC = () => {
   ], [scope, groups]);
   const invalidBlock = invalidTemplateSection(custom, limits);
   const invalidAliases: Record<string, string> = { heroSlides: 'hero', promo: 'banners', categoryGrid: 'categoryRail', allProducts: 'products' };
-  const invalidText = invalidBlock && sections.find(section => {
+  const invalidText = invalidBlock === 'footer' ? { ...sections[0], key: 'footer', label: 'راهنمای پایین صفحه' } : invalidBlock && sections.find(section => {
     const key = sectionKey(section);
     return (invalidAliases[key] || key) === invalidBlock;
   });
@@ -399,6 +399,10 @@ export const SellerTemplateTab: React.FC = () => {
   };
 
   const handlePublish = async () => {
+    if (modern && [...(custom.picks ?? []), ...(custom.pins ?? [])].some(item => !item.link || !scope.publishedIds.has(item.link.slice(8)))) {
+      setError('برای هر نقطهٔ خرید و انتخاب، یک کالای منتشرشده تعیین کن یا ردیف خالی را حذف کن.');
+      return;
+    }
     if (!draft || busy || invalidText || !isKnownTemplateId(selectedId)) return;
     setPublishing(true);
     setNotice(null);
@@ -500,6 +504,20 @@ export const SellerTemplateTab: React.FC = () => {
     setCustom({ categoryOverrides: remaining });
   };
 
+  const modern = selectedId === 'tpl-modern-1';
+  const productSelect = (value: string, select: (link: string) => void) => {
+    const options = destinations.find(group => group.label === 'کالاهای فروشگاه')?.options ?? [];
+    return <label className="block"><span className={labelCls}>محصول فروشگاه</span>
+      <select className={inputCls} value={value} onChange={event => select(event.target.value)}>
+        <option value="">انتخاب محصول</option>
+        {value && !options.some(option => option.value === value) && <option value={value}>محصول قبلی</option>}
+        {options.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+      </select>
+    </label>;
+  };
+  const titleField = (key: 'storyHeading' | 'faqTitle' | 'timedTitle' | 'reviewsTitle' | 'footerTitle', label: string) =>
+    modern && <TextField label={label} value={str(custom[key])} onChange={value => setCustom({ [key]: value })} />;
+
   const slidesEditor = (
     <ListEditor<TemplateHeroSlide>
       items={slides}
@@ -517,6 +535,7 @@ export const SellerTemplateTab: React.FC = () => {
       renderFields={(item, update) => (
         <>
           <ImageField label="تصویر اسلاید" value={str(item.image)} onChange={(v) => update({ image: v })} />
+          {modern && <ImageField label="تصویر موبایل اسلاید" value={str(item.mobileImage)} onChange={mobileImage => update({ mobileImage })} />}
           <TextField label="تیتر اسلاید" value={str(item.title)} onChange={(v) => update({ title: v })} />
           <TextField label="زیرتیتر اسلاید" limitKey="bannerSubtitle" value={str(item.subtitle)} onChange={(v) => update({ subtitle: v })} />
           <DestinationField label="مقصد اسلاید" value={str(item.link)} onChange={(v) => update({ link: v })} />
@@ -550,6 +569,11 @@ export const SellerTemplateTab: React.FC = () => {
       <TextField label="متن دکمه" limitKey="button" value={str(custom.heroCtaText)} onChange={(v) => setCustom({ heroCtaText: v })} />
       <DestinationField label="مقصد دکمه" value={str(custom.heroCtaLink)} onChange={(v) => setCustom({ heroCtaLink: v })} />
       <ImageField label="تصویر بنر اصلی" value={str(custom.heroImage)} onChange={(v) => setCustom({ heroImage: v })} />
+      {modern && <>
+        <ImageField label="تصویر موبایل بنر اصلی" value={custom.heroMobileImage ?? (custom.heroImage === '/templates/modern/hero.webp' ? '/templates/modern/mobile.webp' : '')}
+          onChange={heroMobileImage => setCustom({ heroMobileImage })}/>
+        <p className="text-xs leading-6">برای دسکتاپ تصویر افقی ۳ به ۱ با فضای خالی سمت راست و برای موبایل تصویر مربعی با فضای خالی در بالا انتخاب کن.</p>
+      </>}
       <label className="block">
         <span className={labelCls}>پخش خودکار اسلایدها</span>
         <select className={inputCls} aria-label="پخش خودکار اسلایدها"
@@ -612,6 +636,7 @@ export const SellerTemplateTab: React.FC = () => {
           </>
         );
       case 'timedDeals':
+        if (modern) return <>{titleField('timedTitle','عنوان پیشنهاد زمان‌دار')}<p className="text-xs">زمان و محصولات از پیشنهادهای فعال فروشگاه خوانده می‌شوند.</p></>;
         return (
           <p className="rounded-lg bg-white border border-slate-200 p-3 text-xs leading-6 text-slate-500">
             این بخش از پیشنهادهای زمان‌دار فعال فروشگاه تغذیه می‌شود و محتوای جدا ندارد.
@@ -628,6 +653,9 @@ export const SellerTemplateTab: React.FC = () => {
         return (
           <>
             <TextField label="تیتر کالاهای منتخب" value={str(custom.featuredTitle)} onChange={(v) => setCustom({ featuredTitle: v })} />
+            {modern && <ListEditor items={custom.picks ?? []} itemName="انتخاب" newItem={() => ({link:''})}
+              onChange={picks => setCustom({picks})} addLabel="انتخاب محصول" emptyText="در حالت خودکار ابتدا کالاهای منتخب و سپس سایر محصولات فروشگاه نمایش داده می‌شوند."
+              renderFields={(item,update) => productSelect(item.link, link => update({link}))}/>}
             <NumberField label="تعداد کالاهای منتخب" value={custom.featuredCount} min={1} onChange={(v) => setCustom({ featuredCount: v })} />
           </>
         );
@@ -653,12 +681,20 @@ export const SellerTemplateTab: React.FC = () => {
           </>
         );
       case 'trustStrip':
+        if (modern) return <p className="text-xs">خدمات خرید و نشان‌های تأییدشدهٔ فروشگاه را نمایش می‌دهد.</p>;
         return <p className="text-xs leading-6 text-slate-600">نمایش نشان‌ها پس از تأیید پلتفرم امکان‌پذیر است.</p>;
       case 'about':
+        if (modern) return <>
+          {titleField('storyHeading','عنوان معرفی فروشگاه')}
+          <TextField label="زیرعنوان معرفی" limitKey="bannerSubtitle" value={str(custom.storyCaption)} onChange={storyCaption => setCustom({storyCaption})}/>
+          <ImageField label="تصویر معرفی فروشگاه" value={str(custom.storyPhoto)} onChange={storyPhoto => setCustom({storyPhoto})}/>
+        </>;
         return <p className="text-xs leading-6 text-slate-600">با تغییر نام تأییدشدهٔ فروشگاه یا فهرست کالاها، متن معرفی هم به‌روز می‌شود.</p>;
       case 'testimonials':
+        if (modern) return <>{titleField('reviewsTitle','عنوان نظر خریداران')}<p className="text-xs">فقط نظرهای تأییدشده نمایش داده می‌شوند.</p></>;
         return <p className="text-xs leading-6 text-slate-600">تا وقتی دیدگاهی تأیید نشده باشد، این بخش در فروشگاه دیده نمی‌شود.</p>;
       case 'faq':
+        if (modern) return <>{titleField('faqTitle','عنوان پرسش‌ها')}<p className="text-xs">{toPersianDigits(faqItems.length)} پرسش منتشرشده</p></>;
         return <p className="text-xs leading-6 text-slate-600">{faqItems.length ? toPersianDigits(faqItems.length) + ' پرسش منتشرشده برای نمایش آماده است.' : 'در حال حاضر پرسش منتشرشده‌ای در دسترس نیست.'}</p>;
       case 'lookbook':
         return (
@@ -666,6 +702,23 @@ export const SellerTemplateTab: React.FC = () => {
             <TextField label="تیتر کالکشن" value={str(custom.lookbookTitle)} onChange={(v) => setCustom({ lookbookTitle: v })} />
             <TextField label="زیرتیتر کالکشن" limitKey="bannerSubtitle" value={str(custom.lookbookSubtitle)} onChange={(v) => setCustom({ lookbookSubtitle: v })} />
             <ImageField label="تصویر کالکشن" value={str(custom.lookbookImage)} onChange={(v) => setCustom({ lookbookImage: v })} />
+            {modern && <ListEditor items={custom.pins ?? []} itemName="نقطه خرید"
+              newItem={() => ({link:'', x:(custom.pins?.length ? '56' : '39'), y:'68'})}
+              onChange={pins => setCustom({pins})} addLabel="افزودن نقطه خرید" emptyText="برای خرید از روی تصویر یک محصول انتخاب کن و جای علامت را روی عکس مشخص کن."
+              renderFields={(item,update) => <>
+                {productSelect(item.link, link => update({link}))}
+                {custom.lookbookImage && <button type="button" className="relative block w-full" aria-label="تعیین موقعیت روی تصویر"
+                  onClick={e => {
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    if (!e.detail || !rect.width || !rect.height) return;
+                    update({x:String(Math.round((e.clientX-rect.left)*100/rect.width)), y:String(Math.round((e.clientY-rect.top)*100/rect.height))});
+                  }}>
+                  <img src={custom.lookbookImage} alt="" className="block w-full"/>
+                  <span className="absolute grid size-6 place-items-center rounded-full bg-white text-black shadow" style={{left:item.x+'%',top:item.y+'%',transform:'translate(-50%,-50%)'}}>+</span>
+                </button>}
+                <NumberField label="درصد از چپ" value={Number(item.x)} min={0} max={100} onChange={n => update({x:String(n ?? 0)})}/>
+                <NumberField label="درصد از بالا" value={Number(item.y)} min={0} max={100} onChange={n => update({y:String(n ?? 0)})}/>
+              </>}/>}
             <DestinationField label="مقصد کالکشن" value={str(custom.lookbookLink)} onChange={(v) => setCustom({ lookbookLink: v })} />
           </>
         );
@@ -746,7 +799,7 @@ export const SellerTemplateTab: React.FC = () => {
                       ) : null}
                     </span>
                     {tagline ? <span className="mt-1 block text-xs leading-5 text-slate-500">{tagline}</span> : null}
-                    {/^\/templates\/(?:modern|fashion|tech|electronic|digikala)-thumb\.svg$/.test(meta.thumbnailUrl) ? <img src={meta.thumbnailUrl} alt="" loading="lazy" onError={(e) => { e.currentTarget.style.display = 'none'; }} className="mt-2 h-16 w-full rounded-lg object-contain bg-slate-100" /> : null}
+                    {/^\/templates\/(?:modern|fashion|tech|electronic|digikala)-thumb\.svg$/.test(meta.thumbnailUrl) ? <img src={meta.thumbnailUrl === '/templates/modern-thumb.svg' ? '/templates/modern/hero.webp' : meta.thumbnailUrl} alt="" loading="lazy" onError={(e) => { e.currentTarget.style.display = 'none'; }} className="mt-2 h-16 w-full rounded-lg object-contain bg-slate-100" /> : null}
                     {preset ? (
                       <span className="mt-2 inline-block h-4 w-4 rounded-lg border border-slate-200" style={{ backgroundColor: preset }} />
                     ) : null}
@@ -782,6 +835,16 @@ export const SellerTemplateTab: React.FC = () => {
               </p>
               <div className="mt-3 border-t border-slate-100 pt-3">
                 <ImageField logo label="لوگوی فروشگاه" value={storeLogo(currentStore, custom)} onChange={logo => setCustom({ logo })} />
+                {modern && <details className="mt-3 rounded-lg border border-slate-200 p-3">
+                  <summary className="cursor-pointer text-sm font-bold">منو، محصول، سبد خرید و پایین صفحه</summary>
+                  {([['showSearch','جستجوی ویترین'],['showMenuImage','اولین بنر در منوی دسکتاپ'],['showRelated','کالاهای مشابه در صفحه محصول'],
+                    ['showCartOffers','پیشنهاد محصول در سبد خرید'],['showGuide','راهنمای پایین صفحه']] as const).map(([key,label]) =>
+                    <div key={key} className="my-3 flex items-center justify-between gap-2 text-xs">
+                      {label}<Switch ariaLabel={label} checked={custom[key] !== false} onChange={() => setCustom({[key]:custom[key] === false})}/>
+                    </div>)}
+                  <p className="text-xs leading-6">رنگ انتخابی روی صفحهٔ کالا، حساب و سبد هم اعمال می‌شود. قیمت، ثبت سفارش، پرداخت، ورود و اطلاعات حساب از سامانه خوانده می‌شوند.</p>
+                </details>}
+                {modern && <div id="seller-template-section-footer">{titleField('footerTitle','عنوان راهنمای پایین صفحه')}</div>}
               </div>
 
             </div>

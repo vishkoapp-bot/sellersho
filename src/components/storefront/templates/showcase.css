@@ -1,15 +1,3 @@
-:is(.fashion-storefront, .fashion-header, .fashion-footer, .fashion-announcement, .fashion-bottom-nav, .storefront-notifications, [data-checkout-scope])[data-storefront-theme="tpl-modern-1"] {
-  --fashion-paper: #f7f7f1;
-  --fashion-ink: #24352d;
-  --fashion-line: #dce2d7;
-  --fashion-muted: #4c6056;
-  --fashion-surface: #e9ede4;
-  --fashion-accent: #365849;
-  --showcase-radius: 16px;
-  --showcase-image: #e3e8dc;
-  --showcase-hero-bg: #e9ede4;
-  --showcase-hero-ink: #24352d;
-}
 :is(.fashion-storefront, .fashion-header, .fashion-footer, .fashion-announcement, .fashion-bottom-nav, .storefront-notifications, [data-checkout-scope])[data-storefront-theme="tpl-electronic-1"] {
   --fashion-paper: #faf6ef;
   --fashion-ink: #30261f;
@@ -79,12 +67,6 @@
 .showcase-hero-media[data-count="3"] img:last-child { display: none; }
 .showcase-hero[data-media="false"] .showcase-hero-copy { max-width: 67ch; }
 
-[data-storefront-theme="tpl-modern-1"] .showcase-hero { background: var(--fashion-paper); border-color: transparent; overflow: visible; }
-[data-storefront-theme="tpl-modern-1"] .showcase-hero-copy { padding-inline: clamp(12px, 3vw, 40px); }
-[data-storefront-theme="tpl-modern-1"] .showcase-hero-cta { border-radius: 999px; }
-[data-storefront-theme="tpl-modern-1"] .showcase-hero-media { overflow: hidden; border-radius: 30px 30px 8px 30px; }
-[data-storefront-theme="tpl-modern-1"] .showcase-hero:not([data-custom-image="true"]) .showcase-hero-media { gap: 10px; padding: 12px; }
-[data-storefront-theme="tpl-modern-1"] .showcase-hero-media img { border-radius: 13px; }
 [data-storefront-theme="tpl-electronic-1"] .showcase-hero { border: 0; border-inline-start: 4px solid var(--fashion-accent); }
 [data-storefront-theme="tpl-electronic-1"] .showcase-hero-copy { background: var(--showcase-hero-bg); }
 [data-storefront-theme="tpl-electronic-1"] .showcase-hero-media { gap: 2px; }
@@ -121,7 +103,6 @@
 .storefront-showcase .product-card-discount { background: var(--fashion-accent); }
 .storefront-showcase .fashion-product-grid { gap: clamp(8px, 1.5vw, 18px); }
 .storefront-showcase [data-testid="store-brands"] a:focus-visible, .storefront-showcase [aria-label="دسته‌بندی‌ها"] a:focus-visible { outline-offset: -2px; }
-[data-storefront-theme="tpl-modern-1"] .fashion-product-grid { gap: clamp(12px, 2.4vw, 28px); }
 [data-storefront-theme="tpl-tech-1"] .fashion-catalogue-heading { border-block-start: 3px solid var(--fashion-accent); }
 [data-storefront-theme="tpl-digikala-1"] .fashion-catalogue { padding: clamp(8px, 1.5vw, 18px); border-radius: var(--showcase-radius); border: 1px solid var(--fashion-line); background: #fff; }
 [data-storefront-theme="tpl-digikala-1"] .fashion-catalogue-heading { padding-block-start: 8px; border: 0; }

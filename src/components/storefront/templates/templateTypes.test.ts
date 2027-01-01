@@ -34,7 +34,7 @@ test('dict-form sections resolve to blueprint order, never alphabetical', () => 
   assert.doesNotMatch(JSON.stringify(withUnknown.sections), /other\.invalid/);
 });
 
-test('Modern restores the shopping order and keeps saved promotional sections together', () => {
+test('Modern respects seller ordering, pins only the announcement and appends new blocks', () => {
   const resolved = resolveTemplateConfig('tpl-modern-1', {
     sections: [
       { key: 'faq', enabled: true, label: 'faq', toggleable: true, orderable: true, defaultEnabled: true, selfHidesWhenEmpty: true },
@@ -45,9 +45,9 @@ test('Modern restores the shopping order and keeps saved promotional sections to
     ],
   });
   const enabled = orderedEnabledSections(resolved);
-  assert.deepEqual(enabled.slice(0, 6), ['announcement', 'hero', 'categoryRail', 'allProducts', 'deals', 'featured']);
-  assert.deepEqual(enabled.slice(-4), ['trustStrip', 'about', 'testimonials', 'faq']);
-  assert.ok(Array.isArray(resolved.sections) && resolved.sections.slice(-2).every(section => !section.orderable));
+  assert.deepEqual(enabled.slice(0, 6), ['announcement', 'faq', 'deals', 'hero', 'products', 'categoryRail']);
+  assert.ok(Array.isArray(resolved.sections) && resolved.sections.slice(1).every(section => section.orderable));
+  assert.deepEqual(orderedEnabledSections(resolveTemplateConfig('tpl-modern-1', resolved)),enabled);
 });
 
 // M-4 (Batch 3 fix): pin ALL FIVE blueprint orders on the frontend
@@ -58,7 +58,7 @@ test('Modern restores the shopping order and keeps saved promotional sections to
 // order. These lists must match the backend mirror table in
 // team05_store_handlers.go (team05TemplateBlueprintSections).
 const allBlueprints: Record<string, string[]> = {
-  'tpl-modern-1': ['announcement', 'hero', 'categoryRail', 'products', 'featured', 'timedDeals', 'banners', 'bestsellers', 'trustStrip', 'about', 'testimonials', 'faq'],
+  'tpl-modern-1': ['announcement', 'hero', 'categoryRail', 'featured', 'trustStrip', 'banners', 'timedDeals', 'lookbook', 'brands', 'bestsellers', 'products', 'about', 'testimonials', 'faq'],
   'tpl-electronic-1': ['announcement', 'hero', 'categoryRail', 'deals', 'timedDeals', 'banners', 'bestsellers', 'brands', 'discounted', 'testimonials', 'faq', 'products'],
   'tpl-fashion-1': ['announcement', 'hero', 'categoryRail', 'products', 'lookbook', 'about'],
   'tpl-digikala-1': ['announcement', 'hero', 'categoryRail', 'deals', 'timedDeals', 'banners', 'brands', 'bestsellers', 'discounted', 'topRated', 'campaign', 'faq', 'products'],
@@ -133,4 +133,21 @@ test('fashion macro falls back to the first product photo when the category has 
     macroBanners, 2,
   );
   assert.deepEqual(entries.map((e) => e.image), ['digital-prod.jpg', 'appliances-cat.jpg']);
+});
+
+test('Modern switches persist independently for every section after reordering and saving', () => {
+  const config = resolveTemplateConfig('tpl-modern-1', {sections:{heroSlides:false, promo:false, categoryGrid:false, allProducts:false}});
+  const sections = normalizeTemplateSections(config.sections)!;
+  assert.equal(sections.length,18);
+  for (const key of ['hero','banners','products','categoryRail']) {
+    assert.ok(!orderedEnabledSections(config).includes(key));
+  }
+  const reverse = sections.slice(1).reverse();
+  for (const section of sections) {
+    for (const enabled of [false,true]) {
+      const ordered = [sections[0], ...reverse].map(item => ({...item, enabled: item === section ? enabled : !enabled}));
+      const saved = resolveTemplateConfig('tpl-modern-1',{sections:ordered});
+      assert.deepEqual(orderedEnabledSections(saved), ordered.filter(item => item.enabled).map(item => item.key),section.key);
+    }
+  }
 });

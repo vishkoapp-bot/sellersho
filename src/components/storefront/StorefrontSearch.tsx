@@ -1,18 +1,33 @@
-import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { cardPriceOf } from '../../utils/cardPrice';
+import { formatPrice } from '../../utils/formatters';
+import { storefrontProducts } from './templates/templateTypes';
+import { useStorefrontProducts } from './useStorefrontProducts';
 import { Search, X } from 'lucide-react';
 import { useStore } from '../../context/StoreContext';
 import { followStoreLink } from '../../utils/followStoreLink';
 
 const searchHash = '#fashion-search';
 
-export function StorefrontSearch({ homePath, onNavigate, onOpen }: {
+export function StorefrontSearch({ homePath, onNavigate, onOpen, modern }: {
+  modern?: boolean;
   homePath?: string;
   onNavigate?: () => void;
   onOpen?: () => void;
 }) {
-  const { searchQuery, setSearchQuery, catalogBrandRequest, selectedCategory } = useStore();
+  const { searchQuery, setSearchQuery, catalogBrandRequest, selectedCategory, currentStore, openProductDetail } = useStore();
   const [draft, setDraft] = useState(searchQuery);
   const [open, setOpen] = useState(false);
+  const [term,setTerm] = useState('');
+  const [history,setHistory] = useState<string[]>([]);
+  useEffect(() => {
+    if (!modern || !homePath || !open) return;
+    const timer = setTimeout(() => setTerm(draft.trim()),250);
+    return () => clearTimeout(timer);
+  },[draft,modern,homePath,open]);
+  const filters = useMemo(() => ({search:term,limit:4}),[term]);
+  const feed = useStorefrontProducts(modern && open && homePath && term && term === draft.trim() ? currentStore.slug : undefined,filters);
+  const suggestions = storefrontProducts(currentStore,feed.items).slice(0,3);
   const trigger = useRef<HTMLAnchorElement>(null);
   const input = useRef<HTMLInputElement>(null);
 
@@ -55,6 +70,7 @@ export function StorefrontSearch({ homePath, onNavigate, onOpen }: {
   });
 
   const submit = () => {
+    if (draft.trim()) setHistory(old => [draft.trim(), ...old.filter(q => q !== draft.trim())].slice(0,4));
     setSearchQuery(draft.trim());
     setOpen(false);
     replaceHash('#products');
@@ -66,7 +82,7 @@ export function StorefrontSearch({ homePath, onNavigate, onOpen }: {
   return <>
     <a ref={trigger} href={`${homePath ?? ''}${searchHash}`} onClick={activate} className="fashion-icon-button"
       aria-label="جست‌وجو در ویترین" aria-expanded={open} aria-controls="fashion-search-form">
-      <Search size={21} strokeWidth={1.5} aria-hidden="true" />
+      {modern && <span>{draft || 'جستجو'}</span>}<Search size={21} strokeWidth={1.5} aria-hidden="true" />
     </a>
     <form id="fashion-search-form" role="search" className="fashion-search-field" hidden={!open}
       onSubmit={event => { event.preventDefault(); submit(); }}
@@ -89,6 +105,13 @@ export function StorefrontSearch({ homePath, onNavigate, onOpen }: {
         setSearchQuery('');
         input.current?.focus({ preventScroll: true });
       }}><X size={17} aria-hidden="true" /></button>}
+      {modern && open && (suggestions.length > 0 || history.length > 0) && <div className="nava-results">
+        {suggestions.map(p => <button key={p.id} type="button" onClick={() => { close(); openProductDetail(p); }}>
+          {p.image && <img src={p.image} alt=""/>}<strong>{p.title}</strong><span>{formatPrice(cardPriceOf(p).price)} تومان</span>
+        </button>)}
+        {suggestions.length > 0 && <button type="submit">همه نتایج</button>}
+        {!!history.length && <div>جستجوهای اخیر {history.map(q => <button type="button" key={q} onClick={() => {setDraft(q);input.current?.focus();}}>{q}</button>)}</div>}
+      </div>}
     </form>
   </>;
 }

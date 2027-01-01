@@ -26,6 +26,7 @@ test('a storefront search finds matching products and categories beyond the firs
     await page.click('header button[aria-label="پاک کردن جست‌وجو"]');
     await page.keyboard.press('Escape');
     assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'جست‌وجو در ویترین');
+    await page.click('.nava-filter-button');
     await page.locator('#products button[data-category="camera"]').click();
     await page.waitForFunction(selector => document.querySelectorAll(selector).length === 2, {}, products);
     assert.match(await page.$eval('#products [role="status"]', node => node.textContent ?? ''), /^۲ کالا$/);

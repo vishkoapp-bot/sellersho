@@ -4,6 +4,10 @@ import type { CustomerUser } from '../context/AuthContext';
 import { useOrders } from '../context/OrderContext';
 import type { DirectBuy } from '../context/StoreContext';
 import { useToast } from '../context/ToastContext';
+import { cleanTemplateCustom } from './storefront/templates/templateContent';
+import { storefrontProducts } from './storefront/templates/templateTypes';
+import { useStorefrontProducts } from './storefront/useStorefrontProducts';
+import { cardPriceOf } from '../utils/cardPrice';
 import { CartItemList } from './CartItemList';
 import { CartCheckoutForm } from './CartCheckoutForm';
 import { CheckoutSummaryColumn } from './CheckoutSummaryColumn';
@@ -15,7 +19,7 @@ import { storeApi } from '../services/storeApi';
 import { shippingApi, QuoteSession, buildQuoteSignature, isQuoteChangedError } from '../services/shippingApi';
 import type { QuoteSignatureInput } from '../services/shippingApi';
 import { isValidIranianMobile, isValidIranianPostalCode } from '../utils/validators';
-import { X, ShoppingBag, ArrowLeft, ArrowRight, Check, ChevronDown, Package } from 'lucide-react';
+import { X, ShoppingBag, ShoppingCart, Truck, ArrowLeft, ArrowRight, Check, ChevronDown, Package } from 'lucide-react';
 import { computeCartPricing } from '../utils/cartPricing';
 import { isCheckoutFingerprintConflictError } from '../services/checkoutAttempt';
 import { stageAddressSelection } from '../services/addressApi';
@@ -96,6 +100,7 @@ export async function resubmitAfterMismatch(args: {
 export const CartDrawer: React.FC = () => {
   const {
     isCartOpen,
+    openProductDetail,
     openCatalogCategory,
     setActiveView,
     setIsCartOpen,
@@ -206,6 +211,12 @@ export const CartDrawer: React.FC = () => {
   const coupon = useCheckoutCoupon(couponStoreSlug, displayItems, customerUser.isLoggedIn ? customerUser.mobile : '');
   const displayStoreName = isDirectBuy ? directLine?.storeName : (cart[0]?.storeName ?? currentStore?.name);
   const centralCheckout = !routeStoreSlug && activeView !== 'seller_storefront' && currentStore?.ownerType !== 'dropshipper';
+  const modernCheckout = !centralCheckout && (currentStore?.templateId || 'tpl-modern-1') === 'tpl-modern-1';
+  const showSuggestions = isCartOpen && modernCheckout && effectiveStep === 'cart' && !!cart.length &&
+    uniformCartStoreId === currentStore?.id && cleanTemplateCustom(currentStore?.templateConfig?.custom).showCartOffers !== false;
+  const offerFeed = useStorefrontProducts(showSuggestions ? currentStore.slug : undefined);
+  const suggestions = showSuggestions ? storefrontProducts(currentStore, offerFeed.items)
+    .filter(p => p.stock > 0 && !cart.some(line => line.product.id === p.id)).slice(0,4) : [];
   const fashionCheckout = !centralCheckout && currentStore?.templateId === 'tpl-fashion-1';
   const checkoutStyle = {
     '--checkout-accent': centralCheckout ? 'var(--shop-forest, #164638)' : fashionCheckout ? '#703738' : 'var(--fashion-accent, var(--color-brand-deep))',
@@ -789,6 +800,7 @@ export const CartDrawer: React.FC = () => {
         onKeyDown={handleDialogKeys}
         style={checkoutStyle}
         data-account-checkout={accountCheckout ? effectiveStep : undefined}
+        data-checkout-step={effectiveStep}
         data-checkout-scope={centralCheckout ? 'central' : 'storefront'}
         data-storefront-theme={centralCheckout ? undefined : currentStore?.templateId || 'tpl-modern-1'}
         initial={reducedMotion ? false : centralCheckout ? { y: 8 } : { y: 24, opacity: 0 }}
@@ -819,7 +831,9 @@ export const CartDrawer: React.FC = () => {
                 <li key={step.id} aria-current={index === stepIndex ? 'step' : undefined}
                   className={`flex min-w-0 items-center gap-1.5 rounded-xl px-1.5 py-2 font-semibold sm:gap-2 sm:px-3 ${index === stepIndex ? 'bg-[var(--checkout-soft)] text-[var(--checkout-accent)]' : 'text-[var(--checkout-muted)]'}`}>
                   <span aria-hidden="true" className={`grid size-5 shrink-0 place-items-center rounded-full text-[11px] tabular-nums sm:size-6 ${index <= stepIndex ? 'bg-[var(--checkout-accent)] text-white' : 'border border-[var(--checkout-line)] text-[var(--checkout-muted)]'}`}>
-                    {index < stepIndex ? <Check className="size-3" /> : toPersianDigits(index + 1)}
+                    {modernCheckout
+                      ? step.id === 'cart' ? <ShoppingCart/> : step.id === 'checkout' ? <Truck/> : <Check/>
+                      : index < stepIndex ? <Check className="size-3" /> : toPersianDigits(index + 1)}
                   </span>
                   <span className="min-w-0 leading-5">{step.label}</span>
                 </li>
@@ -861,7 +875,20 @@ export const CartDrawer: React.FC = () => {
             </div>
           )}
 
+          {effectiveStep === 'cart' && modernCheckout && displayItems.length > 0 && <aside className="nava-summary">
+            <h3>خلاصه سفارش</h3>
+            {pricingBreakdown}
+            <button type="button" onClick={handleProceedToCheckout} className={primaryButton}>ادامه به نشانی و ارسال</button>
+          </aside>}
           {effectiveStep === 'cart' && <CartItemList onBrowse={() => handleClose(() => openCatalogCategory('all'))} />}
+          {suggestions.length > 0 && <section className="nava-cart-offers">
+            <h3>پیشنهاد برای شما</h3>
+            <div className="nava-row">{suggestions.map(p =>
+              <button key={p.id} type="button" onClick={() => handleClose(() => openProductDetail(p))}>
+                {p.image && <img alt="" src={p.image} loading="lazy"/>}
+                <strong>{p.title}</strong>{formatPrice(cardPriceOf(p).price)} تومان
+              </button>)}</div>
+          </section>}
           {effectiveStep === 'checkout' && (
             <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(270px,340px)] lg:gap-6">
               <form id="checkout-details" onSubmit={(event) => { event.preventDefault(); void handleCheckoutSubmit(); }}>
@@ -895,6 +922,16 @@ export const CartDrawer: React.FC = () => {
                 </section>
               )}
               <CheckoutSummaryColumn shippingSlot={shippingSlot}>
+                {modernCheckout && !accountCheckout && !isDirectBuy && <ul className="nava-checkout-items" aria-label="خلاصه سفارش">
+                  {displayItems.map(({product,quantity,selectedVariantId},i) => {
+                    const variant = product.variants?.find(v => v.id === selectedVariantId);
+                    return <li key={i}>
+                      {product.image && <img src={product.image} loading="lazy" alt=""/>}
+                      <span>{product.title} {variant?.variantName || variant?.name}</span>
+                      <bdi>× {toPersianDigits(quantity)}</bdi>
+                    </li>;
+                  })}
+                </ul>}
                 {couponStoreSlug && <form className="space-y-1.5" onSubmit={event => { event.preventDefault(); void coupon.apply(); }}>
                   <label htmlFor="checkout-discount-code" className="block text-xs font-bold">کد تخفیف</label>
                   <div className="flex gap-2">
@@ -909,7 +946,7 @@ export const CartDrawer: React.FC = () => {
               </CheckoutSummaryColumn>
             </div>
           )}
-          {effectiveStep === 'success' && receipt && <CartOrderSuccess order={receipt.order} recovered={receipt.recovered} onClose={handleClose} />}
+          {effectiveStep === 'success' && receipt && <CartOrderSuccess modern={modernCheckout} order={receipt.order} recovered={receipt.recovered} onClose={handleClose} />}
         </div>
 
         {effectiveStep !== 'success' && displayItems.length > 0 && (

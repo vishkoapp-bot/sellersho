@@ -201,3 +201,27 @@ func TestProposalMediaHandlesAliasesAndVariantCorrections(t *testing.T) {
 		t.Error("rejected local upload")
 	}
 }
+
+func TestModernTemplateAssetsAndShoppingPoints(t *testing.T) {
+	policy := testTemplatePolicy()
+	raw := json.RawMessage(`{"custom":{"heroImage":"/templates/modern/hero.webp","heroMobileImage":"/templates/modern/mobile.webp","storyPhoto":"/templates/modern/about.webp","banners":[{"image":"/templates/modern/glasses.webp"},{"image":"/templates/modern/travel.webp"}],"lookbookImage":"/templates/modern/look.webp","pins":[{"link":"product:p-1","x":"41","y":"63"}],"picks":[{"link":"product:p-1"}]}}`)
+	cleaned := policy.clean(raw, "tpl-modern-1", true)
+	if policy.invalid || !strings.Contains(string(cleaned), `"x":"41"`) || !strings.Contains(string(cleaned), `"heroMobileImage"`) {
+		t.Fatalf("modern fields lost: %s", cleaned)
+	}
+	for _, bad := range []string{
+		`{"pins":[{"link":"product:p-1","x":"101","y":"44"}]}`,
+		`{"pins":[{"link":"page:home","x":"24","y":"44"}]}`,
+		`{"pins":[{"link":"product:outside","x":"24","y":"44"}]}`,
+		`{"picks":[{"link":"product:outside"}]}`,
+		`{"heroMobileImage":"/templates/modern/../unknown.webp"}`,
+		`{"heroMobileImage":"https://other.invalid/banner.webp"}`,
+		`{"heroSlides":[{"mobileImage":"data:fake"}]}`,
+	} {
+		p := testTemplatePolicy()
+		p.clean(json.RawMessage(`{"custom":`+bad+`}`), "tpl-modern-1", true)
+		if !p.invalid {
+			t.Fatalf("accepted %s", bad)
+		}
+	}
+}

@@ -119,7 +119,9 @@ test('upload-only hero image can be changed and deleted without publishing or wr
       await page.click(selector);
       await page.waitForSelector('button[aria-label="بستن ویرایش ' + section + '"]');
       assert.equal(await page.$eval('button[aria-label="بستن ویرایش ' + section + '"]', button =>
-        button.parentElement?.parentElement?.querySelectorAll('input, textarea, select').length), 0);
+        button.parentElement?.parentElement?.querySelectorAll('input[type="url"],input[type="tel"],textarea,select').length), 0);
+      assert.equal(await page.$eval('button[aria-label="بستن ویرایش ' + section + '"]', button =>
+        button.parentElement?.parentElement?.querySelectorAll('input[type="text"]').length), section === 'نوار اعتماد' ? 0 : section === 'درباره فروشگاه' ? 2 : 1);
     }
     assert.doesNotMatch(await page.$eval('main', node => node.innerText), /اینستاگرام فروشگاه|شماره تماس فروشگاه|نشانی تصویر/);
     assert.equal(await page.evaluate(() => (window as any).batch8Fixture.publishedAppearance), undefined);

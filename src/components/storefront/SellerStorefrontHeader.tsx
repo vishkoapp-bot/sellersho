@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import type { Product } from '../../types';
 import { useStore } from '../../context/StoreContext';
-import { ShoppingCart, Search, Store, Heart, User, Bell, Menu, X, ShoppingBag } from 'lucide-react';
+import { ChevronDown, ShoppingCart, Search, Store, Heart, User, Bell, Menu, X, ShoppingBag } from 'lucide-react';
 import { resolveTemplateConfig, orderedEnabledSections, templateCustom, storefrontProducts } from './templates/templateTypes';
 import { groupProductsByCategory } from './templates/StoreSections';
 import { publicStoreText, storeDisplayName, storeLogo } from './templates/templateContent';
@@ -30,6 +30,7 @@ export const SellerStorefrontHeader: React.FC<Props> = ({
   const [fashionMenuOpen, setFashionMenuOpen] = useState(false);
   const fashionMenuId = React.useId();
   const fashionMenuButton = React.useRef<HTMLButtonElement>(null);
+  const desktopMenuButton = React.useRef<HTMLButtonElement>(null);
   useEffect(() => { setFashionMenuOpen(false); }, [currentStore.id]);
   // ISO-E: a failed logo for store A must not suppress store B's
   // valid logo (same component instance across SPA navigation).
@@ -108,7 +109,8 @@ export const SellerStorefrontHeader: React.FC<Props> = ({
     const cfg = resolveTemplateConfig(templateId, currentStore.templateConfig);
     const custom = templateCustom(cfg);
     const groups = groupProductsByCategory(storefrontProducts(currentStore, navigationProducts ?? products), categories, custom.categoryOverrides);
-    const navItems = groups.slice(0, 3).map(g => ({ title: g.title, slug: g.slug }));
+    const modern = templateId === 'tpl-modern-1';
+    const navItems = (modern ? groups : groups.slice(0, 3)).map(g => ({ title: g.title, slug: g.slug }));
     const storeSlug = routeStoreSlug || currentStore.slug;
     const homePath = pathForView('seller_storefront', { storeSlug });
     const sections = orderedEnabledSections(cfg);
@@ -122,7 +124,8 @@ export const SellerStorefrontHeader: React.FC<Props> = ({
       const url = new URL(window.location.href);
       url.hash = target;
       window.history.replaceState(window.history.state, '', url);
-      const element = document.getElementById(target);
+      if (target === 'newest') window.dispatchEvent(new Event('storefront:newest'));
+      const element = document.getElementById(target === 'newest' ? 'products' : target);
       element?.scrollIntoView({ block: 'start' });
     });
     const accountLink = (view: 'customer_profile' | 'customer_wishlist') => (event: React.MouseEvent<HTMLAnchorElement>) => {
@@ -133,14 +136,16 @@ export const SellerStorefrontHeader: React.FC<Props> = ({
     };
     return <>
       <StorefrontAnnouncement templateId={templateId} config={cfg} />
-      <header className="fashion-header" data-storefront-theme={templateId}
+      <header style={{ "--tpl-accent":accent } as React.CSSProperties} className="fashion-header" data-storefront-theme={templateId}
         onBlur={event => {
           if (fashionMenuOpen && !event.currentTarget.contains(event.relatedTarget)) setFashionMenuOpen(false);
         }}
         onKeyDown={event => {
           if (event.key !== 'Escape' || !fashionMenuOpen) return;
           setFashionMenuOpen(false);
-          fashionMenuButton.current?.focus();
+          const desktop = desktopMenuButton.current;
+          if (desktop?.getClientRects().length) desktop.focus();
+          else fashionMenuButton.current?.focus();
         }}>
       <div className="fashion-header-row">
         <button ref={fashionMenuButton} type="button" className="fashion-icon-button fashion-mobile-toggle" onClick={() => setFashionMenuOpen(v => !v)} aria-label={fashionMenuOpen ? 'بستن منو' : 'باز کردن منو'} aria-expanded={fashionMenuOpen} aria-controls={fashionMenuId}>
@@ -151,13 +156,21 @@ export const SellerStorefrontHeader: React.FC<Props> = ({
           <span>{name}</span>
         </a>
         <nav className="fashion-header-nav" aria-label="منوی فروشگاه">
+          {modern ? <>
+            <button type="button" ref={desktopMenuButton} aria-controls={fashionMenuId} aria-expanded={fashionMenuOpen} onClick={() => setFashionMenuOpen(v => !v)}>
+              {hasCatalogue ? 'دسته‌بندی‌ها' : 'منو'} <ChevronDown size={16}/>
+            </button>
+            {hasCatalogue && <a href={homePath + '#newest'} onClick={event => jump(event, 'newest', 'all')}>تازه‌ها</a>}
+            {sections.includes('bestsellers') && <a href={homePath + '#bestsellers'} onClick={event => jump(event,'bestsellers')}>{custom.bestSellersTitle || 'پرفروش‌ها'}</a>}
+          </> : <>
           {hasCatalogue && <a href={homePath + '#products'} onClick={event => jump(event, 'products', 'all')}>همه کالاها</a>}
           {hasCatalogue && navItems.map(item => <a key={item.slug} href={homePath + '#products'} onClick={event => jump(event, 'products', item.slug)}>{item.title}</a>)}
           <button type="button" onClick={() => setIsTrackingModalOpen(true)}>پیگیری سفارش</button>
           {sections.includes('about') && <a href={homePath + '#about'} onClick={event => jump(event, 'about')}>درباره فروشگاه</a>}
+          </>}
         </nav>
         <div className="fashion-header-actions">
-          {hasCatalogue && <StorefrontSearch key={currentStore.id} homePath={homePath}
+          {hasCatalogue && (!modern || custom.showSearch !== false) && <StorefrontSearch modern={modern} key={currentStore.id} homePath={homePath}
             onNavigate={activeView === 'seller_storefront' ? undefined : goToStoreHome} onOpen={() => setFashionMenuOpen(false)} />}
           <a href={pathForView('customer_wishlist', { storeSlug })} onClick={accountLink('customer_wishlist')} className="fashion-icon-button fashion-desktop-action" aria-label="علاقه‌مندی‌ها"><Heart size={21} strokeWidth={1.5} aria-hidden="true" /></a>
           <a href={pathForView('customer_profile', { storeSlug })} onClick={accountLink('customer_profile')} className="fashion-icon-button fashion-desktop-action" aria-label="حساب کاربری"><User size={21} strokeWidth={1.5} aria-hidden="true" /></a>
@@ -169,6 +182,7 @@ export const SellerStorefrontHeader: React.FC<Props> = ({
         </div>
       </div>
       <nav id={fashionMenuId} hidden={!fashionMenuOpen} className="fashion-header-menu" aria-label="منوی موبایل">
+        {modern && custom.showMenuImage !== false && sections.includes('banners') && custom.banners?.[0]?.image && <img className="nava-menu-photo" src={custom.banners[0].image} loading="lazy" alt=""/>}
         {hasCatalogue && <div className="fashion-menu-group" role="group" aria-label="دسته‌های کالا">
           <p aria-hidden="true">دسته‌های کالا</p>
           <a href={homePath + '#products'} onClick={event => jump(event, 'products', 'all')}>همه کالاها</a>

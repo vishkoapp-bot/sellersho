@@ -21,7 +21,7 @@ export const TEMPLATE_ACCENTS: Record<StoreTemplateId, string> = {
   'tpl-electronic-1': '#9e3d15',
   'tpl-fashion-1': '#703738',
   'tpl-digikala-1': '#9f313d',
-  'tpl-modern-1': '#365849',
+  'tpl-modern-1': '#a63d0b',
   'tpl-tech-1': '#1b5673',
 };
 

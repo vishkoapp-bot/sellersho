@@ -11,13 +11,15 @@ import { productWeightLabel, resolveStockBadge } from '../../../utils/productPur
 import { productAttributeLabel } from '../../../utils/productAttributeLabels';
 import { toPersianDigits as toPersianDigitsFmt } from '../../../utils/formatters';
 
-export const ProductDetailTabs: React.FC<{ product: Product; fashion?: boolean; central?: boolean }> = ({ product, fashion = false, central = false }) => {
+export const ProductDetailTabs: React.FC<{ modern?: boolean; product: Product; fashion?: boolean; central?: boolean }> = ({ product, modern, fashion = false, central = false }) => {
   const id = useId();
-  const [tab, setTab] = useState<'specs' | 'reviews'>('specs');
+  const description = modern && Boolean(product.description?.trim());
+  const [tab, setTab] = useState<'description' | 'specs' | 'reviews'>(description ? 'description' : 'specs');
   return (
       <div className={central ? "central-pdp-details" : "pt-1"}>
         {central && <h2 className="text-xl font-extrabold">دربارهٔ کالا</h2>}
-        <div className={`flex border-b ${fashion ? 'border-[#e5e0d8]' : 'border-slate-200'} text-xs lg:text-sm font-bold mb-2`} role="group" aria-label="اطلاعات کالا">
+        <div className={`flex flex-wrap border-b ${fashion ? 'border-[#e5e0d8]' : 'border-slate-200'} text-xs lg:text-sm font-bold mb-2`} role="group" aria-label="اطلاعات کالا">
+          {description && <button type="button" aria-controls={id} aria-pressed={tab === 'description'} onClick={() => setTab('description')}>توضیحات</button>}
           <button
             type="button"
             aria-pressed={tab === 'specs'}
@@ -55,10 +57,10 @@ export const ProductDetailTabs: React.FC<{ product: Product; fashion?: boolean; 
         </div>
 
         <div id={id}>
-        {tab === 'specs' ? (
+        {description && tab === 'description' ? <p className="whitespace-pre-line py-4 leading-8">{product.description}</p> : tab !== 'reviews' ? (
           <div className="space-y-2 text-xs lg:text-sm">
-            {product.description?.trim() && <p className={`${fashion ? 'text-[#737373]' : 'text-slate-600'} text-[11px] lg:text-sm leading-relaxed`}>{product.description}</p>}
-            {central && !product.description?.trim() && !Object.keys(product.specs || {}).length && !productWeightLabel(product) && (
+            {!modern && product.description?.trim() && <p className={`${fashion ? 'text-[#737373]' : 'text-slate-600'} text-[11px] lg:text-sm leading-relaxed`}>{product.description}</p>}
+            {((central && !product.description?.trim()) || modern) && !Object.keys(product.specs || {}).length && !productWeightLabel(product) && (
               <p className="text-sm text-[#53665e]">هنوز توضیح یا مشخصات فنی برای این کالا ثبت نشده است.</p>
             )}
             {Object.entries(product.specs || {}).length > 0 || productWeightLabel(product) ? (

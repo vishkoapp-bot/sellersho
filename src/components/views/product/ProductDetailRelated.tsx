@@ -6,15 +6,20 @@ import { ProductCard } from '../../ProductCard';
 import { FashionProductCard } from '../../storefront/FashionProductCard';
 
 interface Props {
+  modern?: boolean;
   products: Product[];
   fashion: boolean;
   central?: boolean;
   onOpen: (product: Product) => void;
 }
 
-export const ProductDetailRelated: React.FC<Props> = ({ products, fashion, central = false, onOpen }) => {
+export const ProductDetailRelated: React.FC<Props> = ({ products, modern, fashion, central = false, onOpen }) => {
   if (products.length === 0) return null;
 
+  if (modern) return <section className="modern-showcase nava-related" data-testid="product-related" aria-label="کالاهای مرتبط و مشابه">
+    <h2>محصولات مشابه</h2>
+    <div className="nava-row">{products.map(product => <ProductCard key={product.id} product={product}/>)}</div>
+  </section>;
   if (fashion) {
     const columns = products.length === 1
       ? 'grid-cols-1 max-w-sm mx-auto'

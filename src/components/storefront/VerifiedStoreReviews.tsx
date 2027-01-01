@@ -9,6 +9,7 @@ import { ReviewDate, ReviewStars, VerifiedBuyerBadge } from '../reviews/ReviewDe
 import { SupplierDialog, SupplierDialogHeading } from '../supplier/SupplierDialog';
 
 interface ReviewProps {
+  title?: string;
   storeId: string;
   accentColor: string;
   productId?: string;
@@ -111,7 +112,7 @@ function ReportDialog({ review, storeId, onClose, onReported }: {
   );
 }
 
-function StoreReviewFeed({ storeId, productId, accentColor, preview }: ReviewProps) {
+function StoreReviewFeed({ title, storeId, productId, accentColor, preview }: ReviewProps) {
   const titleId = useId();
   const [offset, setOffset] = useState(0);
   const [attempt, setAttempt] = useState(0);
@@ -165,7 +166,7 @@ function StoreReviewFeed({ storeId, productId, accentColor, preview }: ReviewPro
       <header className="flex flex-wrap items-center justify-between gap-3">
         <h2 id={titleId} className="flex items-center gap-2 text-base font-extrabold text-slate-900 sm:text-lg">
           <span aria-hidden="true" className="h-5 w-1 rounded-full" style={{ backgroundColor: accentColor }} />
-          {productId ? 'تجربهٔ خرید این کالا' : 'تجربهٔ خریداران فروشگاه'}
+          {productId ? 'تجربهٔ خرید این کالا' : title || 'تجربهٔ خریداران فروشگاه'}
         </h2>
         <span className="inline-flex items-center gap-1.5 text-sm text-slate-700" aria-live="polite">
           <Star aria-hidden="true" className="size-4 fill-amber-400 text-amber-500" />

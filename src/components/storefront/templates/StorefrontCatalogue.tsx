@@ -1,4 +1,6 @@
-import { useId, useMemo, useState } from 'react';
+import { PriceRangeSlider } from '../../PriceRangeSlider';
+import { catalogApi } from '../../../services/catalogApi';
+import { useEffect, useId, useMemo, useState } from 'react';
 import { SlidersHorizontal } from 'lucide-react';
 import type { Product } from '../../../types';
 import { useStore } from '../../../context/StoreContext';
@@ -15,6 +17,7 @@ import { useStorefrontProducts } from '../useStorefrontProducts';
 
 const SORT_OPTIONS = {
   featured: 'پیشنهادی فروشگاه',
+  newest: 'جدیدترین',
   cheapest: 'کمترین قیمت',
   expensive: 'بیشترین قیمت',
   discount: 'بیشترین تخفیف',
@@ -35,7 +38,22 @@ export function StorefrontCatalogue({ items, categoryGroups, productsTitle, prod
   const { openProductDetail, selectedCategory, setSelectedCategory, categories = [],
     catalogBrandRequest, clearCatalogBrand, searchQuery, setSearchQuery } = useStore();
   const [floorSort, setFloorSort] = useState<keyof typeof SORT_OPTIONS>('featured');
+  const [prices,setPrices] = useState<[number,number]>();
+  const [bounds,setBounds] = useState<[number,number]>();
+  const [expanded,setExpanded] = useState(false);
   const [availableOnly, setAvailableOnly] = useState(false);
+  useEffect(() => {
+    if (!showAvailabilityFilter || !productFeed) return;
+    const newest = () => {
+      setFloorSort('newest');
+      setAvailableOnly(false);
+      setPrices(undefined);
+      document.getElementById('products')?.scrollIntoView({ block:'start' });
+    };
+    if (window.location.hash === '#newest') newest();
+    window.addEventListener('storefront:newest', newest);
+    return () => window.removeEventListener('storefront:newest', newest);
+  }, [showAvailabilityFilter,productFeed?.store.id]);
   const catalogueHeadingId = useId();
   const categoryChoices = useMemo(() => {
     const choices = new Map(categoryGroups.map(({ slug, title }) => [slug, title]));
@@ -46,14 +64,32 @@ export function StorefrontCatalogue({ items, categoryGroups, productsTitle, prod
   }, [categories, categoryGroups, productFeed?.categoryLabels, productFeed?.categorySlugs]);
   const selectedGroup = categoryChoices.find(group => group.slug === selectedCategory);
   const category = selectedCategory !== 'all' && (productFeed || selectedGroup) ? selectedCategory : undefined;
+  const storeSlug = productFeed?.store.slug;
+  useEffect(() => {
+    if (!showAvailabilityFilter) return;
+    let stale = false;
+    setBounds(undefined);
+    setPrices(undefined);
+    if (storeSlug) {
+      catalogApi.getPriceBounds({storeSlug}).then(({minPrice,maxPrice}) => {
+        if (!stale && maxPrice > minPrice) setBounds([minPrice,maxPrice]);
+      }).catch(() => {});
+    }
+    return () => { stale = true; };
+  },[storeSlug,showAvailabilityFilter]);
+  const range = useMemo(() => {
+    if (storeSlug || !showAvailabilityFilter || !items.length) return bounds;
+    const values = items.map(p => cardPriceOf(p).price);
+    return [Math.min(...values),Math.max(...values)] as [number,number];
+  },[storeSlug,showAvailabilityFilter,items,bounds]);
   const brandFilter = catalogBrandRequest?.brand;
   const term = searchQuery.trim();
   const searching = term.length > 0;
-  const filtered = Boolean(brandFilter || category || searching || availableOnly || floorSort !== 'featured');
+  const filtered = Boolean(prices || brandFilter || category || searching || availableOnly || floorSort !== 'featured');
   const filteredStore = filtered ? productFeed?.store : undefined;
   const filters = useMemo(() => ({
-    category, search: term, sort: floorSort, inStockOnly: availableOnly, brands: brandFilter ? [brandFilter] : undefined,
-  }), [availableOnly, brandFilter, category, floorSort, term]);
+    category, minPrice:prices?.[0], maxPrice:prices?.[1], search: term, sort: floorSort, inStockOnly: availableOnly, brands: brandFilter ? [brandFilter] : undefined,
+  }), [prices,availableOnly, brandFilter, category, floorSort, term]);
   const filteredFeed = useStorefrontProducts(filteredStore?.slug, filters);
   const feed = filteredStore ? filteredFeed : productFeed;
   const floorItems = useMemo(() => {
@@ -61,6 +97,7 @@ export function StorefrontCatalogue({ items, categoryGroups, productsTitle, prod
     if (productFeed) return items;
     const query = normalizeSearch(term);
     const preview = items.filter(product => {
+      if (prices && (cardPriceOf(product).price < prices[0] || cardPriceOf(product).price > prices[1])) return false;
       if (category && product.category !== category) return false;
       if (brandFilter && (product.brand || '').trim() !== brandFilter) return false;
       if (query && !normalizeSearch([product.title, product.brand, product.description].filter(Boolean).join(' ')).includes(query)) return false;
@@ -69,13 +106,13 @@ export function StorefrontCatalogue({ items, categoryGroups, productsTitle, prod
         ? activeProductVariants(product).some(variant => Boolean(resolvePurchase(product, variant.id)))
         : Boolean(resolvePurchase(product));
     });
-    if (floorSort === 'featured') return preview;
+    if (floorSort === 'featured' || floorSort === 'newest') return preview;
     return preview.sort((a, b) => {
       if (floorSort === 'discount') return cardPriceOf(b).discountPercent - cardPriceOf(a).discountPercent;
       const difference = cardPriceOf(a).price - cardPriceOf(b).price;
       return floorSort === 'cheapest' ? difference : -difference;
     });
-  }, [availableOnly, brandFilter, category, filteredFeed.items, filteredStore, floorSort, items, productFeed, term]);
+  }, [prices,availableOnly, brandFilter, category, filteredFeed.items, filteredStore, floorSort, items, productFeed, term]);
   const floorTitle = searching ? `جستجو: «${searchQuery}»` : brandFilter || (selectedGroup ? selectedGroup.title : productsTitle);
   const selectCategory = (slug: string): void => {
     clearCatalogBrand();
@@ -86,8 +123,15 @@ export function StorefrontCatalogue({ items, categoryGroups, productsTitle, prod
     setSelectedCategory('all');
     setSearchQuery('');
     setFloorSort('featured');
+    setPrices(undefined);
     setAvailableOnly(false);
   };
+
+  const filtersNav = categoryChoices.length > 1 && <nav className="fashion-catalogue-filters" aria-label="فیلتر دسته‌بندی محصولات">
+        <button type="button" aria-pressed={!category && !brandFilter} onClick={() => selectCategory('all')}>همه</button>
+        {categoryChoices.map(group => <button key={group.slug} data-category={group.slug} type="button" aria-pressed={category === group.slug && !brandFilter}
+          onClick={() => selectCategory(group.slug)}>{group.title}</button>)}
+      </nav>;
 
   return (
     <section id="products" data-testid="store-products" aria-labelledby={catalogueHeadingId} className="fashion-catalogue" tabIndex={-1}>
@@ -110,19 +154,24 @@ export function StorefrontCatalogue({ items, categoryGroups, productsTitle, prod
           <SlidersHorizontal size={16} aria-hidden="true" />
           <span className="sr-only">مرتب‌سازی محصولات</span>
           <select value={floorSort} onChange={event => setFloorSort(event.target.value as typeof floorSort)}>
-            {Object.entries(SORT_OPTIONS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+            {Object.entries(SORT_OPTIONS).filter(([id]) => showAvailabilityFilter || id !== 'newest').map(([id, label]) => <option key={id} value={id}>{label}</option>)}
           </select>
         </label>
+        {showAvailabilityFilter && <button className="nava-filter-button" type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}><SlidersHorizontal size={16}/>فیلترها</button>}
         {showAvailabilityFilter && <label className="modern-availability">
           <input type="checkbox" checked={availableOnly} onChange={event => setAvailableOnly(event.target.checked)} />
           فقط کالاهای موجود
         </label>}
       </div>
-      {categoryChoices.length > 1 && <nav className="fashion-catalogue-filters" aria-label="فیلتر دسته‌بندی محصولات">
-        <button type="button" aria-pressed={!category && !brandFilter} onClick={() => selectCategory('all')}>همه</button>
-        {categoryChoices.map(group => <button key={group.slug} data-category={group.slug} type="button" aria-pressed={category === group.slug && !brandFilter}
-          onClick={() => selectCategory(group.slug)}>{group.title}</button>)}
-      </nav>}
+      {showAvailabilityFilter ? <div className="nava-filters" data-open={expanded}>
+      <h3>فیلترها</h3>
+      {filtersNav}
+      {range && range[1]>range[0] &&
+        <div className="nava-range"><h3>محدوده قیمت</h3>
+          <PriceRangeSlider boundMin={range[0]} boundMax={range[1]} value={prices ?? range}
+            showHeader={false} onChange={next => setPrices(next[0]===range[0] && next[1]===range[1] ? undefined : next)}/>
+        </div>}
+      </div> : filtersNav}
       {feed?.loading ? <RouteLoading label="در حال دریافت کالاها…" /> : floorItems.length === 0 ? (
         !feed?.error && <div className="fashion-empty">
           <p>{filtered

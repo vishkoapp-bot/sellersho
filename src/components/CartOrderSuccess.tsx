@@ -10,12 +10,13 @@ import { CheckCircle2, Truck, Copy, Printer, ReceiptText } from 'lucide-react';
 import { BalePayButton, useBaleAvailability } from './BalePayButton';
 
 interface CartOrderSuccessProps {
+  modern?: boolean;
   order: Order;
   recovered?: boolean;
   onClose: (afterClose?: () => void) => void;
 }
 
-export const CartOrderSuccess: React.FC<CartOrderSuccessProps> = ({ order, onClose, recovered = false }) => {
+export const CartOrderSuccess: React.FC<CartOrderSuccessProps> = ({ modern, order, onClose, recovered = false }) => {
   const { setIsTrackingModalOpen, setActiveView, formatPrice } = useStore();
   // CHECKOUT-03: the same five-row breakdown as cart / checkout, derived
   // from the server snapshot only (never from catalog prices). When the
@@ -23,6 +24,8 @@ export const CartOrderSuccess: React.FC<CartOrderSuccessProps> = ({ order, onClo
   // previous single-total display is kept instead of inventing numbers.
   const breakdown = computeOrderBreakdown(order);
   const stage = customerOrderStage(order);
+  const progress = stage.startsWith('delivered') ? 3 : stage === 'shipped' ? 2
+    : ['processing','picking','picked','packed'].includes(stage) ? 1 : stage === 'pending' ? 0 : -1;
   const awaitingPayment = stage === 'pending';
   const baleAvailable = useBaleAvailability(awaitingPayment);
   const paymentFailed = stage === 'payment_failed';
@@ -77,6 +80,10 @@ export const CartOrderSuccess: React.FC<CartOrderSuccessProps> = ({ order, onClo
         </button>
       </section>
 
+      {modern && progress >= 0 && <ol className="nava-progress" aria-label="وضعیت سفارش">
+        {['ثبت شد','آماده‌سازی','ارسال','تحویل'].map((label,i) =>
+          <li key={label} aria-current={i === progress ? 'step' : undefined} data-done={i <= progress}>{label}</li>)}
+      </ol>}
       <section aria-labelledby="checkout-receipt-details" className="space-y-3 rounded-[var(--checkout-radius,1rem)] border border-[var(--checkout-line,#dde2d7)] bg-white p-4 tabular-nums sm:p-6">
         <h4 id="checkout-receipt-details" className="text-base font-black">جزئیات رسید</h4>
         <div className="flex flex-wrap items-center justify-between gap-2 text-sm">

@@ -115,7 +115,7 @@ test('a verified customer reaches the storefront profile after account sign-in',
     await page.waitForSelector('input[maxlength="4"]', { visible: true });
     await page.type('input[maxlength="4"]', '1234');
     await clickText(page, 'تأیید و ورود');
-    await waitText(page, profile);
+    await page.waitForSelector('section[aria-label="مشخصات حساب"]', { visible: true });
     assert.equal(new URL(page.url()).pathname, `${storefront}/account`);
     assert.equal(await page.$('input[type="tel"]'), null);
   }));

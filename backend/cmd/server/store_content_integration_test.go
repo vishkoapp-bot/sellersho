@@ -79,7 +79,7 @@ func TestStoreContentEndToEnd(t *testing.T) {
 		t.Fatalf("upload %d %s", w.Code, w.Body)
 	}
 	checkStoredWebP(t, filepath.Join(root, "stores", filepath.Base(result.ImageURL)), 31, 16)
-	valid := `{"templateId":"tpl-modern-1","templateConfig":{"custom":{"heroTitle":"🎁🎁🎁","heroSlides":[{"image":"` + result.ImageURL + `","link":"product:pa"}],"announcementLink":"category:books"}}}`
+	valid := `{"templateId":"tpl-modern-1","templateConfig":{"custom":{"heroTitle":"🎁🎁🎁","heroSlides":[{"image":"` + result.ImageURL + `","link":"product:pa"}],"announcementLink":"category:books","pins":[{"link":"product:pa","x":"41","y":"68"}],"picks":[{"link":"product:pa"}],"heroMobileImage":"/templates/modern/mobile.webp","showCartOffers":false}}}`
 	for _, method := range []string{http.MethodPut, http.MethodPost} {
 		if w := api(method, "mine", valid); w.Code != http.StatusOK {
 			t.Fatalf("valid %s %d %s", method, w.Code, w.Body)
@@ -89,6 +89,8 @@ func TestStoreContentEndToEnd(t *testing.T) {
 			strings.Replace(valid, "product:pa", "product:pb", 1),
 			strings.Replace(valid, "product:pa", "product:pc", 1),
 			strings.Replace(valid, "product:pa", "product:pd", 1),
+			strings.Replace(valid, `"x":"41"`, `"x":"150"`, 1),
+			strings.Replace(valid, `"link":"product:pa","x"`, `"link":"product:pb","x"`, 1),
 			strings.Replace(valid, "category:books", "category:computers", 1),
 			strings.Replace(valid, "product:pa", "https://example.test", 1),
 			strings.Replace(valid, storeMediaPrefix("a"), storeMediaPrefix("b"), 1),
@@ -98,7 +100,7 @@ func TestStoreContentEndToEnd(t *testing.T) {
 			}
 		}
 	}
-	if saved := api(http.MethodGet, "mine", ""); !strings.Contains(saved.Body.String(), "product:pa") || !strings.Contains(saved.Body.String(), "🎁🎁🎁") {
+	if saved := api(http.MethodGet, "mine", ""); !strings.Contains(saved.Body.String(), "product:pa") || !strings.Contains(saved.Body.String(), "🎁🎁🎁") || !strings.Contains(saved.Body.String(), "pins") || !strings.Contains(saved.Body.String(), "picks") || !strings.Contains(saved.Body.String(), "mobile.webp") || !strings.Contains(saved.Body.String(), "showCartOffers") {
 		t.Fatalf("bad writes changed stored configuration %s", saved.Body)
 	}
 }

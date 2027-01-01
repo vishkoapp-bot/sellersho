@@ -5,7 +5,8 @@ import { followStoreLink } from '../utils/followStoreLink';
 import { activeStoreSlugOf, useStore } from '../context/StoreContext';
 import { isProductPublishedInStore } from '../utils/storeAssortment';
 import { useToast } from '../context/ToastContext';
-import { Layers, Package, Plus, ShoppingCart } from 'lucide-react';
+import { StorefrontLinkContext } from './storefront/StorefrontLinks';
+import { Heart, Layers, Package, Plus, ShoppingCart } from 'lucide-react';
 import { ReturnWindowBadge } from './ReturnWindowBadge';
 import { CampaignDiscountBadge } from './common/CampaignDiscountBadge';
 import { OriginalityBadge, showOriginalityNotice } from './common/OriginalityBadge';
@@ -24,7 +25,8 @@ interface ProductCardProps {
 }
 
 export const ProductCard: React.FC<ProductCardProps> = ({ product, compactAdd = true, onImageUnavailable }) => {
-  const { openProductDetail, addToCart, formatPrice, toPersianDigits, currentStore, routeStoreSlug, cart } = useStore();
+  const { openProductDetail, addToCart, formatPrice, toPersianDigits, currentStore, routeStoreSlug, cart, isWishlisted, toggleWishlist } = useStore();
+  const preview = React.useContext(StorefrontLinkContext)?.preview;
   const published = isProductPublishedInStore(currentStore, product.id);
   const central = !routeStoreSlug && currentStore?.ownerType !== 'dropshipper';
   // Card display price = the default variant's triple (owner decision, see utils/cardPrice).
@@ -99,6 +101,12 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, compactAdd = 
 
       </div>
 
+      {(preview || currentStore.templateId === 'tpl-modern-1' || (!central && !currentStore.templateId)) &&
+        <button type="button" className="nava-save" aria-label={'علاقه‌مندی ' + product.title}
+          aria-pressed={!preview && isWishlisted(product.id, currentStore)}
+          onClick={event => { event.stopPropagation(); if (!preview) toggleWishlist(product.id, currentStore); }}>
+          <Heart size={22} strokeWidth={1.6}/>
+        </button>}
       <div className="product-card-body p-2 flex flex-col justify-between flex-1">
         <div>
           <p

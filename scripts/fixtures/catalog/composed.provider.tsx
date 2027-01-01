@@ -183,6 +183,11 @@ const seller = {
   signedContractVersion: routeParams.has('renew-contract') ? 1 : 2,
   activePlanId: routeParams.has('multi-store') ? 'vip' : undefined,
 } as Store & { activeProductIds: string[] };
+if (routeParams.has('modern-hidden-options')) {
+  seller.templateConfig = { custom: {
+    showSearch:false, showMenuImage:false, showRelated:false, showCartOffers:false, showGuide:false,
+  } };
+}
 if (routeParams.has('store-contact')) {
   const config = seller.templateConfig ?? {};
   seller.templateConfig = { ...config, custom: {
@@ -1258,7 +1263,7 @@ function FixtureControls() {
     </section>}
     {order && <section id="fixture-order">
       {showDetails ? <OrderDetailModal order={order} isOpen onClose={() => setOrder(null)} />
-        : <CartOrderSuccess order={order} onClose={() => setOrder(null)} />}
+        : <CartOrderSuccess modern={store.currentStore.templateId === 'tpl-modern-1' && store.currentStore.id === seller.id} order={order} onClose={() => setOrder(null)} />}
     </section>}
   </>;
 }

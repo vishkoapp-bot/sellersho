@@ -21,9 +21,6 @@ import { cleanTemplateCustom, type SlideInterval } from './templateContent';
 // defaultEnabled, selfHidesWhenEmpty. A section renders nothing when
 // it is disabled OR when it has no data (self-hiding), so a store
 // without configured slides/banners never shows an empty shell.
-// The full tpl-modern-1 section order in live is still unrecovered
-// (U44); Modern is assembled conservatively (hero + deals + products)
-// and that gap is recorded, not invented.
 export interface TemplateSection {
   key?: string;
   id?: string;
@@ -55,6 +52,7 @@ export function canonicalSectionKey(key: string): string {
 }
 
 export interface TemplateHeroSlide {
+  mobileImage?: string;
   image?: string;
   title?: string;
   subtitle?: string;
@@ -79,6 +77,21 @@ export interface TemplateCategoryOverride {
 // are exactly the keys the FIX3 public API allowlist emits, so a
 // public visitor only ever sees what the backend already approved.
 export interface TemplateCustom {
+  showSearch?: boolean;
+  showRelated?: boolean;
+  showCartOffers?: boolean;
+  showMenuImage?: boolean;
+  showGuide?: boolean;
+  heroMobileImage?: string;
+  storyPhoto?: string;
+  storyCaption?: string;
+  storyHeading?: string;
+  faqTitle?: string;
+  reviewsTitle?: string;
+  footerTitle?: string;
+  timedTitle?: string;
+  pins?: { link: string; x: string; y: string }[];
+  picks?: { link: string }[];
   logo?: string;
   heroSlides?: TemplateHeroSlide[];
   banners?: TemplateBanner[];
@@ -319,14 +332,22 @@ function bp(templateId: string, tagline: string, sections: string[], custom: Tem
 }
 
 export const TEMPLATE_BLUEPRINTS: Record<string, TemplateBlueprint> = {
-  'tpl-modern-1': bp('tpl-modern-1', 'مینیمال و آرام؛ تمرکز روی خودِ کالا', [
-    'announcement', 'hero', 'categoryRail', 'products', 'featured', 'timedDeals', 'banners',
-    'bestsellers', 'trustStrip', 'about', 'testimonials', 'faq',
+  'tpl-modern-1': bp('tpl-modern-1', 'رنگ‌های گرم و خرید از روی تصویر', [
+    'announcement', 'hero', 'categoryRail', 'featured', 'trustStrip', 'banners', 'timedDeals', 'lookbook', 'brands', 'bestsellers', 'products', 'about', 'testimonials', 'faq',
   ], {
-    categoriesTitle: 'دسته‌بندی‌ها',
-    featuredTitle: 'منتخب‌های فروشگاه',
-    bestSellersTitle: 'پرفروش‌ترین‌ها',
-    productsTitle: 'همه کالاهای فروشگاه',
+    heroTitle: 'زیبایی در سادگی', heroCtaText: 'مشاهده مجموعه',
+    heroImage: '/templates/modern/hero.webp',
+    categoriesTitle: 'دسته‌بندی‌ها', categoriesCount: 8,
+    featuredTitle: 'انتخاب‌های فروشگاه', featuredCount: 4,
+    bestSellersTitle: 'پرفروش‌ها', bestsellersCount: 4,
+    productsTitle: 'همه محصولات', brandsTitle: 'برندها',
+    lookbookImage: '/templates/modern/look.webp', lookbookTitle: 'یک گوشه دنج',
+    lookbookSubtitle: 'انتخاب‌هایی برای ساختن فضایی آرام و دلنشین', lookbookLink: '#products',
+    storyPhoto: '/templates/modern/about.webp', storyCaption: 'انتخاب‌های ساده برای هر روز',
+    banners: [
+      { image: '/templates/modern/glasses.webp', title: 'اکسسوری', link: '#products' },
+      { image: '/templates/modern/travel.webp', title: 'آماده سفر', link: '#products' },
+    ],
   }),
   'tpl-electronic-1': bp('tpl-electronic-1', 'پرانرژی و ریل‌محور؛ مخصوص گجت و کالای دیجیتال', [
     'announcement', 'hero', 'categoryRail', 'deals', 'timedDeals', 'banners',
@@ -393,7 +414,7 @@ export function blueprintFor(templateId: string): TemplateBlueprint | undefined 
 }
 
 const optionalSections: Record<string, string[]> = {
-  'tpl-modern-1': ['brands', 'discounted', 'lookbook'],
+  'tpl-modern-1': ['discounted', 'topRated', 'deals', 'campaign'],
   'tpl-electronic-1': ['featured', 'trustStrip', 'about'],
   'tpl-fashion-1': ['collections', 'banners', 'brands', 'featured', 'timedDeals', 'trustStrip', 'testimonials', 'faq'],
   'tpl-digikala-1': ['featured', 'trustStrip', 'about', 'testimonials'],
@@ -418,10 +439,17 @@ export function resolveTemplateConfig(templateId: string, saved?: TemplateConfig
   const base: TemplateConfig = saved && typeof saved === 'object' ? saved : {};
   if (!blueprint) return { custom: templateCustom(base) };
   const savedSections = normalizeTemplateSections(base.sections, blueprint.sections) || [];
-  const savedByKey = new Map(savedSections.map((sec) => [canonicalSectionKey(sectionKey(sec)), sec] as const));
+  // Older Modern stores may contain both names for a single block. Keep one
+  // switch in the editor and preserve visibility when either name was enabled.
+  const modern = templateId === 'tpl-modern-1';
+  const aliases = new Map([['allProducts','products'], ['heroSlides','hero'], ['categoryGrid','categoryRail'], ['promo','banners']]);
+  const savedByKey = new Map<string, TemplateSection>();
   const orderedKeys: string[] = [];
   for (const sec of savedSections) {
-    const k = canonicalSectionKey(sectionKey(sec));
+    const key = canonicalSectionKey(sectionKey(sec));
+    const k = modern ? aliases.get(key) ?? key : key;
+    if (modern && !blueprint.sections.includes(k) && !optionalSections[templateId]?.includes(k)) continue;
+    if (!modern || !savedByKey.has(k) || sec.enabled !== false) savedByKey.set(k, sec);
     // Only first-party block identifiers can become labels in the editor.
     if (!k || !DEFAULT_TEMPLATE_SECTIONS.some(section => sectionKey(section) === k)) continue;
     if (!orderedKeys.includes(k)) orderedKeys.push(k);
@@ -429,26 +457,14 @@ export function resolveTemplateConfig(templateId: string, saved?: TemplateConfig
   for (const k of [...blueprint.sections, ...(optionalSections[templateId] || [])]) {
     if (!orderedKeys.includes(k)) orderedKeys.push(k);
   }
-  // Apply the shopping-first layout to older Modern configurations and the editor preview.
-  const fixedStartSections = templateId === 'tpl-modern-1'
-    ? ['announcement', 'hero', 'heroSlides', 'categoryRail', 'products', 'allProducts']
-    : ['announcement'];
-  const fixedEndSections = templateId === 'tpl-modern-1'
-    ? ['trustStrip', 'about', 'testimonials', 'faq']
-    : [];
-  const fixedSections = new Set([...fixedStartSections, ...fixedEndSections]);
-  const displayKeys = [
-    ...fixedStartSections.filter(key => orderedKeys.includes(key)),
-    ...orderedKeys.filter(key => !fixedSections.has(key)),
-    ...fixedEndSections.filter(key => orderedKeys.includes(key)),
-  ];
+  const displayKeys = ['announcement', ...orderedKeys.filter(key => key !== 'announcement')];
   const sections: TemplateSection[] = displayKeys.map((k) => {
     const savedSec = savedByKey.get(k);
     return {
       key: k,
       label: sectionLabel(k),
       toggleable: true,
-      orderable: !fixedSections.has(k),
+      orderable: k !== "announcement",
       defaultEnabled: blueprint.sections.includes(k),
       selfHidesWhenEmpty: true,
       enabled: savedSec ? savedSec.enabled !== false : blueprint.sections.includes(k),

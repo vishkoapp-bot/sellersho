@@ -3,6 +3,7 @@ import React, { useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Monitor, Smartphone } from 'lucide-react';
 import { StorefrontPreviewProvider } from '../../context/StoreContext';
+import { ShoppingBag, Menu, User } from 'lucide-react';
 import { StorefrontSearch } from '../storefront/StorefrontSearch';
 import { StorefrontAnnouncement } from '../storefront/StorefrontAnnouncement';
 import { StorefrontLinks } from '../storefront/StorefrontLinks';
@@ -72,7 +73,7 @@ export const TemplatePreviewEmulator: React.FC<TemplatePreviewEmulatorProps> = (
     if (!frameDocument?.defaultView || !activeSection) return;
     const aliases: Record<string, string> = { allProducts: 'products', heroSlides: 'hero', promo: 'banners' };
     const otherBlocks: Record<string, string> = {
-      trustStrip: 'store-trust-badges', testimonials: 'store-testimonials', categoryGrid: 'store-category-cards',
+      ...(templateId !== 'tpl-modern-1' ? {trustStrip: 'store-trust-badges'} : {}), testimonials: 'store-testimonials', categoryGrid: 'store-category-cards',
       collections: 'store-collections', brands: 'store-brands',
     };
     const section = otherBlocks[activeSection]
@@ -89,6 +90,7 @@ export const TemplatePreviewEmulator: React.FC<TemplatePreviewEmulatorProps> = (
 
   const desktopScale = Math.min(1, Math.max(0, stageWrapWidth - 2) / DESKTOP_STAGE_WIDTH);
   const resolvedConfig = resolveTemplateConfig(templateId, config);
+  const modern = templateId === 'tpl-modern-1';
   const logo = storeLogo(store, resolvedConfig.custom);
   const hasCatalogue = orderedEnabledSections(resolvedConfig)
     .some(section => section === 'products' || section === 'allProducts');
@@ -175,12 +177,17 @@ export const TemplatePreviewEmulator: React.FC<TemplatePreviewEmulatorProps> = (
           >
             <StorefrontAnnouncement templateId={templateId} config={resolvedConfig} />
             <header className="fashion-header" data-storefront-theme={templateId} style={{ '--tpl-accent': accentColor } as React.CSSProperties}>
-              <div className="flex min-h-14 items-center justify-between gap-3 px-4">
+              <div className={modern ? 'fashion-header-row' : 'flex min-h-14 items-center justify-between gap-3 px-4'}>
+                {modern && <Menu className="fashion-mobile-toggle"/>}
                 <span className="fashion-wordmark min-w-0">
                   {logo && <FallbackImage srcs={[logo]} fallback={null} alt="" width={36} height={36} />}
-                  <span className="truncate text-sm font-bold">{storeDisplayName(store)}</span>
+                  <span className={modern ? "truncate" : "truncate text-sm font-bold"}>{storeDisplayName(store)}</span>
                 </span>
-                {hasCatalogue && <div className="fashion-header-actions shrink-0"><StorefrontSearch /></div>}
+                {modern && <nav className="fashion-header-nav">{hasCatalogue && <><span>دسته‌بندی‌ها</span><span>تازه‌ها</span></>}
+                  {orderedEnabledSections(resolvedConfig).includes('bestsellers') && <span>{resolvedConfig.custom?.bestSellersTitle}</span>}</nav>}
+                <div className="fashion-header-actions shrink-0">{hasCatalogue && (!modern || resolvedConfig.custom?.showSearch !== false) && <StorefrontSearch modern={modern}/>}
+                  {modern && <><User className="fashion-desktop-action"/><ShoppingBag/></>}
+                </div>
               </div>
             </header>
             <StorefrontTemplate
@@ -191,6 +198,10 @@ export const TemplatePreviewEmulator: React.FC<TemplatePreviewEmulatorProps> = (
               config={config}
               categories={categories}
             />
+            {modern && <footer data-storefront-theme={templateId} className="fashion-footer" id="store-footer">
+              <div className="fashion-footer-inner"><div className="fashion-footer-brand"><h2>{storeDisplayName(store)}</h2></div>
+              {resolvedConfig.custom?.showGuide !== false && <div className="nava-guide"><strong>{resolvedConfig.custom?.footerTitle || 'راهنمای خرید'}</strong><span>پیگیری سفارش</span><span>حساب کاربری</span></div>}</div>
+            </footer>}
           </div>
           </StorefrontLinks>
         </StorefrontPreviewProvider>,

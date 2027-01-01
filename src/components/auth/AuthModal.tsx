@@ -214,6 +214,8 @@ export const AuthModal: React.FC<Props> = ({
         }}
         onClick={(e) => e.stopPropagation()}
       >
+        {!central && currentStore?.ownerType === 'dropshipper' && currentStore.templateId === 'tpl-modern-1' &&
+          <div className="nava-auth-name">{currentStore.name}</div>}
         <div className="flex items-center justify-between border-b border-slate-100 pb-2">
           <div className="flex items-center gap-2">
             <div className="w-8 h-8 shrink-0 rounded-xl bg-brand-soft text-brand-deep flex items-center justify-center">

@@ -1,4 +1,6 @@
 import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { useOrders } from '../../context/OrderContext';
+import { customerOrderStage } from '../../utils/orderPresentation';
 import { useStore } from '../../context/StoreContext';
 import { useToast } from '../../context/ToastContext';
 import { useAuth } from '../../context/AuthContext';
@@ -57,7 +59,7 @@ export const CustomerAccountLayout: React.FC<AccountLayoutProps> = ({
     );
   }
   return (
-    <Container id={central ? 'main-content' : undefined} tabIndex={central ? -1 : undefined} style={tone}
+    <Container data-account-layout="" id={central ? 'main-content' : undefined} tabIndex={central ? -1 : undefined} style={tone}
       className="flex-1 bg-[var(--account-bg)] text-[var(--account-ink)]">
       <div className={central ? 'central-wrap pb-12 pt-5 sm:pt-8' : 'mx-auto w-full max-w-6xl px-4 pb-12 pt-5 sm:px-6 sm:pt-9 lg:px-8'}>
         <header className={`mb-5 flex flex-wrap items-center justify-between gap-3 sm:mb-7 ${central ? 'border-b border-[var(--account-line)] pb-4 sm:pb-5' : ''}`}>
@@ -163,6 +165,7 @@ export const CustomerProfileView: React.FC<{ onBack: () => void }> = ({ onBack }
     setSection(null);
   };
   const central = routeStoreSlug == null && currentStore?.ownerType !== 'dropshipper';
+  const modern = !central && (currentStore?.templateId || 'tpl-modern-1') === 'tpl-modern-1';
   const savedName = (currentUser?.fullName ?? customerUser.fullName).trim();
   const fullName = savedName === 'کاربر جدید' ? '' : savedName;
   const [editingName, setEditingName] = useState(false);
@@ -214,6 +217,19 @@ export const CustomerProfileView: React.FC<{ onBack: () => void }> = ({ onBack }
     }
   };
   const storeId = currentStore?.id;
+  const { fetchMyOrdersPage } = useOrders();
+  const [recent, setRecent] = useState<{storeId:string; mobile:string; id:string}>();
+  useEffect(() => {
+    if (!modern || !storeId || !canShop || accountSection) return;
+    const request = new AbortController();
+    fetchMyOrdersPage(storeId,'all','',request.signal).then(page => {
+      const last = page.items[0];
+      if (!request.signal.aborted && last) setRecent({storeId,mobile,id:last.id});
+    }).catch(() => {});
+    return () => request.abort();
+  },[modern,storeId,canShop,accountSection,mobile,fetchMyOrdersPage]);
+  const last = recent && recent.storeId === storeId && recent.mobile === mobile
+    ? orders.find(o => o.storeId === storeId && o.id === recent.id) : undefined;
   const orderCount = storeId ? orders.filter(order => order.storeId === storeId).length : 0;
 
   const [returnSummary, setReturnSummary] = useState<{ storeId: string; total: number | null }>();
@@ -249,12 +265,12 @@ export const CustomerProfileView: React.FC<{ onBack: () => void }> = ({ onBack }
   );
 
   return (
-    <CustomerAccountLayout title="پروفایل کاربری من" onBack={accountSection ? backToAccountMenu : onBack} central={central}
+    <CustomerAccountLayout title={modern && fullName ? 'سلام، ' + fullName : 'پروفایل کاربری من'} onBack={accountSection ? backToAccountMenu : onBack} central={central}
       backLabel={accountSection ? 'بازگشت به منوی حساب' : undefined}
       extra={<button type="button" onClick={logout} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-rose-200 bg-white px-3 text-sm font-bold text-rose-800 hover:bg-rose-50">
         <LogOut className="size-4" aria-hidden="true" /> خروج
       </button>}>
-      <div className={central ? 'central-account-grid' : 'grid items-start gap-4'}>
+      <div className={central ? 'central-account-grid' : modern ? 'nava-account' : 'grid items-start gap-4'}>
         <div className={central ? 'central-account-profile min-w-0' : 'space-y-4'}>
           <section className="rounded-[var(--account-radius)] border border-[var(--account-line)] bg-white p-4 sm:p-5" aria-label="مشخصات حساب">
             <div className="flex flex-wrap items-center gap-3">
@@ -340,6 +356,15 @@ export const CustomerProfileView: React.FC<{ onBack: () => void }> = ({ onBack }
           </AccountRow>
         </nav>
         ))}
+        {modern && canShop && !accountSection && <div className="nava-history">
+          {last && <section><h2>آخرین سفارش</h2><button type="button" onClick={() => openSection('orders')}>
+            <strong>سفارش {toPersianDigits(last.orderNumber)}</strong>
+            {last.items.slice(0,2).map(({product},i) => product.image && <img key={i} src={product.image} alt={product.title}/>)}
+            <span>{formatPrice(last.payableAmount)} تومان</span>
+            <span>{({pending:'در انتظار پرداخت',processing:'در حال آماده‌سازی',shipped:'ارسال شد',delivered:'تحویل شد',cancelled:'لغوشده'} as Record<string,string>)[customerOrderStage(last)] || 'مشاهده سفارش'}</span>
+          </button></section>}
+          {wishlistIds.length > 0 && <Suspense fallback={null}><AccountWishlist onBack={backToAccountMenu} embedded/></Suspense>}
+        </div>}
       </div>
     </CustomerAccountLayout>
   );

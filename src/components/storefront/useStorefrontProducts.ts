@@ -4,7 +4,7 @@ import { ApiError } from '../../services/apiClient';
 import { catalogApi, type ProductFilterParams } from '../../services/catalogApi';
 import type { Product } from '../../types';
 
-type Filters = Pick<ProductFilterParams, 'search' | 'category' | 'sort' | 'brands' | 'inStockOnly' | 'widgetProductsOnly' | 'limit'>;
+type Filters = Pick<ProductFilterParams, 'search' | 'category' | 'sort' | 'brands' | 'inStockOnly' | 'widgetProductsOnly' | 'limit' | 'minPrice' | 'maxPrice'>;
 const defaultFilters: Filters = {};
 const emptyItems: Product[] = [];
 

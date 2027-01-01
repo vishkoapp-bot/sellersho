@@ -13,9 +13,10 @@ import (
 )
 
 var (
-	templateProductID = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,128}$`)
-	templateSlug      = regexp.MustCompile(`^[\p{L}\p{N}\p{M}\x{200c}_-]{1,150}$`)
-	templateSection   = regexp.MustCompile(`^(?:announcement|hero|heroSlides|categoryRail|categoryRails|categories|categoryTiles|banners|deals|timedDeals|brands|featured|bestsellers|trustStrip|discounted|about|topRated|promo|lookbook|categoryGrid|collections|campaign|testimonials|faq|products|allProducts|newsletter)$`)
+	templateCoordinate = regexp.MustCompile("^(100|[1-9]?[0-9])$")
+	templateProductID  = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,128}$`)
+	templateSlug       = regexp.MustCompile(`^[\p{L}\p{N}\p{M}\x{200c}_-]{1,150}$`)
+	templateSection    = regexp.MustCompile(`^(?:announcement|hero|heroSlides|categoryRail|categoryRails|categories|categoryTiles|banners|deals|timedDeals|brands|featured|bestsellers|trustStrip|discounted|about|topRated|promo|lookbook|categoryGrid|collections|campaign|testimonials|faq|products|allProducts|newsletter)$`)
 )
 
 // A single positive schema protects both template write routes, the public
@@ -56,7 +57,9 @@ func (p *templatePolicy) validLink(target string) bool {
 
 func (p *templatePolicy) validImage(value string) bool {
 	switch value {
-	case "", "/templates/fashion/hero.webp", "/templates/fashion/categories.webp", "/templates/fashion/knitwear.webp":
+	case "", "/templates/fashion/hero.webp", "/templates/fashion/categories.webp", "/templates/fashion/knitwear.webp",
+		"/templates/modern/hero.webp", "/templates/modern/mobile.webp", "/templates/modern/glasses.webp",
+		"/templates/modern/travel.webp", "/templates/modern/about.webp", "/templates/modern/look.webp":
 		return true
 	}
 	if !contentpolicy.UploadPath(value, "stores") || p.storeID == "" {
@@ -69,10 +72,10 @@ func (p *templatePolicy) validImage(value string) bool {
 func (p *templatePolicy) field(key string, value any) bool {
 	text, isText := value.(string)
 	switch key {
-	case "heroTitle", "categoriesTitle", "collectionsTitle", "lookbookTitle", "brandsTitle", "productsTitle", "dealsTitle",
+	case "storyHeading", "faqTitle", "reviewsTitle", "footerTitle", "timedTitle", "heroTitle", "categoriesTitle", "collectionsTitle", "lookbookTitle", "brandsTitle", "productsTitle", "dealsTitle",
 		"discountedTitle", "featuredTitle", "bestSellersTitle", "topRatedTitle", "title", "label", "name":
 		return isText && contentpolicy.ValidText(text, p.limits.BannerTitle)
-	case "heroSubtitle", "lookbookSubtitle", "subtitle":
+	case "storyCaption", "heroSubtitle", "lookbookSubtitle", "subtitle":
 		return isText && contentpolicy.ValidText(text, p.limits.BannerSubtitle)
 	case "announcementText":
 		return isText && contentpolicy.ValidText(text, p.limits.Announcement)
@@ -82,13 +85,15 @@ func (p *templatePolicy) field(key string, value any) bool {
 		return isText && p.validLink(text)
 	case "slug":
 		return isText && p.validLink("category:"+text)
-	case "heroImage", "lookbookImage", "image":
+	case "heroMobileImage", "mobileImage", "storyPhoto", "heroImage", "lookbookImage", "image":
 		return isText && p.validImage(text)
 	case "logo":
 		// The bundled fashion images can fill a template slot, but branding
 		// must be an upload belonging to this store or an explicit removal.
 		return isText && (text == "" || contentpolicy.UploadPath(text, "stores") && p.validImage(text))
-	case "heroAutoplay":
+	case "x", "y":
+		return isText && templateCoordinate.MatchString(text)
+	case "heroAutoplay", "showSearch", "showRelated", "showCartOffers", "showMenuImage", "showGuide":
 		_, ok := value.(bool)
 		return ok
 	case "heroIntervalSeconds":
@@ -102,7 +107,9 @@ func (p *templatePolicy) field(key string, value any) bool {
 }
 
 var templateItemKeys = map[string][]string{
-	"heroSlides":        {"image", "title", "subtitle", "link"},
+	"pins":              {"link", "x", "y"},
+	"picks":             {"link"},
+	"heroSlides":        {"image", "mobileImage", "title", "subtitle", "link"},
 	"banners":           {"image", "title", "link"},
 	"categoryOverrides": {"slug", "label", "name", "image", "collectionLink"},
 }
@@ -128,7 +135,9 @@ func (p *templatePolicy) items(key string, raw any, allowed []string) []map[stri
 			}
 			kept[k] = value.(string)
 		}
-		if key == "categoryOverrides" && kept["slug"] == "" {
+		if (key == "categoryOverrides" && kept["slug"] == "") ||
+			((key == "pins" || key == "picks") && !strings.HasPrefix(kept["link"], "product:")) ||
+			(key == "pins" && (kept["x"] == "" || kept["y"] == "")) {
 			p.invalid = true
 			continue
 		}
@@ -151,7 +160,7 @@ func (p *templatePolicy) custom(raw any) map[string]any {
 			continue
 		}
 		switch key {
-		case "image", "title", "subtitle", "name", "label", "slug", "link", "collectionLink":
+		case "x", "y", "mobileImage", "image", "title", "subtitle", "name", "label", "slug", "link", "collectionLink":
 			p.invalid = true
 		default:
 			if p.field(key, value) {

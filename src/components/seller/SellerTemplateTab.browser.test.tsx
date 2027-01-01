@@ -138,7 +138,8 @@ test('Modern editor restores mobile and both promotion images in preview and pub
     for (const [slot,name] of ['mobile','glasses','travel'].entries()) {
       const label = slot ? 'تصویر بنر تبلیغاتی' : 'تصویر موبایل بنر اصلی';
       const fields = await page.$$('input[type=file][aria-label="'+label+'"]');
-      await fields[slot === 2 ? 1 : 0].uploadFile('public/templates/fashion/hero.webp');
+      const input = await fields[slot === 2 ? 1 : 0].toElement('input');
+      await input.uploadFile('public/templates/fashion/hero.webp');
       const remove = 'button[aria-label="حذف '+label+'"]';
       await page.waitForSelector(remove);
       await page.$eval(remove, b => (b as HTMLButtonElement).click());

@@ -74,7 +74,7 @@ test('a storefront notification sheet inherits its template palette and closes f
       theme: dialog.getAttribute('data-storefront-theme'),
       fitsMobile: dialog.getBoundingClientRect().width <= innerWidth,
     }));
-    assert.deepEqual(palette, { paper: 'rgb(242, 246, 248)', accent: '#1b5673', theme: 'tpl-tech-1', fitsMobile: true });
+    assert.deepEqual(palette, { paper: 'rgb(6, 6, 6)', accent: '#e1ff00', theme: 'tpl-tech-1', fitsMobile: true });
     await page.keyboard.press('Escape');
     await page.waitForSelector(sheet, { hidden: true });
   }));

@@ -101,7 +101,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({ product, compactAdd = 
 
       </div>
 
-      {(preview || currentStore.templateId === 'tpl-modern-1' || (!central && !currentStore.templateId)) &&
+      {(preview || (currentStore.templateId === 'tpl-modern-1' || currentStore.templateId === 'tpl-tech-1') || (!central && !currentStore.templateId)) &&
         <button type="button" className="nava-save" aria-label={'علاقه‌مندی ' + product.title}
           aria-pressed={!preview && isWishlisted(product.id, currentStore)}
           onClick={event => { event.stopPropagation(); if (!preview) toggleWishlist(product.id, currentStore); }}>

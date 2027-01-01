@@ -27,8 +27,9 @@ function normalizeSearch(value: string) {
   return normalizePersianText(value).replace(/[\s\u200c]+/g, ' ').trim().toLocaleLowerCase('fa-IR');
 }
 
-export function StorefrontCatalogue({ items, categoryGroups, productsTitle, productFeed, editorial = false, showAvailabilityFilter = false }: {
+export function StorefrontCatalogue({ items, categoryGroups, productsTitle, productFeed, tech = false, editorial = false, showAvailabilityFilter = false }: {
   items: Product[];
+  tech?: boolean;
   editorial?: boolean;
   showAvailabilityFilter?: boolean;
   categoryGroups: CategoryGroup[];
@@ -150,6 +151,10 @@ export function StorefrontCatalogue({ items, categoryGroups, productsTitle, prod
         ) : null}
       </div>
       <div className="fashion-catalogue-tools">
+        {tech && <div className="tech-sort" role="group" aria-label="مرتب‌سازی">
+          {(['featured','newest','cheapest','expensive','discount'] as const).map(key =>
+            <button type="button" key={key} aria-pressed={floorSort === key} onClick={() => setFloorSort(key)}>{SORT_OPTIONS[key]}</button>)}
+        </div>}
         <label className="fashion-sort-field">
           <SlidersHorizontal size={16} aria-hidden="true" />
           <span className="sr-only">مرتب‌سازی محصولات</span>

@@ -41,7 +41,7 @@ export function storefrontScope({ store, config, products, categorySlugs, widget
     campaign: activeOffer,
     discounted,
     categoryRail: categories.size > 0 || (store.templateId === 'tpl-fashion-1' && !!bannersOf(config).length),
-    featured: items.some(item => item.featured || (store.templateId === 'tpl-modern-1' && item.stock > 0 && (item.image || item.images?.length))),
+    featured: items.some(item => item.featured || ((store.templateId === 'tpl-modern-1' || store.templateId === 'tpl-tech-1') && item.stock > 0 && (item.image || item.images?.length))),
     bestsellers: items.some(item => (item.salesCount ?? 0) > 0),
     topRated: items.some(item => (item.rating ?? 0) > 0),
     banners: bannersOf(config).length > 0,

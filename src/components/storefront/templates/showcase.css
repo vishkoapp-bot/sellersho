@@ -10,18 +10,7 @@
   --showcase-hero-bg: #f4ddc8;
   --showcase-hero-ink: #3a251c;
 }
-:is(.fashion-storefront, .fashion-header, .fashion-footer, .fashion-announcement, .fashion-bottom-nav, .storefront-notifications, [data-checkout-scope])[data-storefront-theme="tpl-tech-1"] {
-  --fashion-paper: #f2f6f8;
-  --fashion-ink: #172b3b;
-  --fashion-line: #cedce3;
-  --fashion-muted: #445e70;
-  --fashion-surface: #e2edf2;
-  --fashion-accent: #1b5673;
-  --showcase-radius: 8px;
-  --showcase-image: #29475c;
-  --showcase-hero-bg: #152b3b;
-  --showcase-hero-ink: #f0f7fb;
-}
+
 :is(.fashion-storefront, .fashion-header, .fashion-footer, .fashion-announcement, .fashion-bottom-nav, .storefront-notifications, [data-checkout-scope])[data-storefront-theme="tpl-digikala-1"] {
   --fashion-paper: #f8f6f4;
   --fashion-ink: #362625;
@@ -70,15 +59,6 @@
 [data-storefront-theme="tpl-electronic-1"] .showcase-hero { border: 0; border-inline-start: 4px solid var(--fashion-accent); }
 [data-storefront-theme="tpl-electronic-1"] .showcase-hero-copy { background: var(--showcase-hero-bg); }
 [data-storefront-theme="tpl-electronic-1"] .showcase-hero-media { gap: 2px; }
-[data-storefront-theme="tpl-tech-1"] .showcase-hero { border: 0; }
-[data-storefront-theme="tpl-tech-1"] .showcase-hero-copy { border-inline-start: 4px solid #77bfd8; }
-[data-storefront-theme="tpl-tech-1"] .showcase-hero-copy h1 { font-weight: 760; }
-[data-storefront-theme="tpl-tech-1"] .showcase-hero-cta { background: #bfe4f5; color: #173647; }
-[data-storefront-theme="tpl-tech-1"] .showcase-hero-cta:hover { background: #def2fa; }
-[data-storefront-theme="tpl-tech-1"] .showcase-hero :is(a, button):focus-visible { outline-color: #bfe4f5; }
-[data-storefront-theme="tpl-tech-1"] .showcase-hero:not([data-custom-image="true"]) .showcase-hero-media img:not(:first-child) { display: none; }
-[data-storefront-theme="tpl-tech-1"] .showcase-hero:not([data-custom-image="true"]) .showcase-hero-media { padding: clamp(10px, 2vw, 24px); }
-[data-storefront-theme="tpl-tech-1"] .showcase-hero-media img { border: 1px solid #5c7d91; }
 [data-storefront-theme="tpl-digikala-1"] .showcase-hero-copy h1 { font-size: clamp(1.45rem, 1.2rem + 1.1vw, 2.375rem); }
 [data-storefront-theme="tpl-digikala-1"] .showcase-hero-copy { padding: clamp(18px, 3vw, 38px); }
 .marketplace-details { padding: 14px 20px; border-block-start: 1px solid var(--fashion-line); background: var(--fashion-paper); }
@@ -103,7 +83,6 @@
 .storefront-showcase .product-card-discount { background: var(--fashion-accent); }
 .storefront-showcase .fashion-product-grid { gap: clamp(8px, 1.5vw, 18px); }
 .storefront-showcase [data-testid="store-brands"] a:focus-visible, .storefront-showcase [aria-label="دسته‌بندی‌ها"] a:focus-visible { outline-offset: -2px; }
-[data-storefront-theme="tpl-tech-1"] .fashion-catalogue-heading { border-block-start: 3px solid var(--fashion-accent); }
 [data-storefront-theme="tpl-digikala-1"] .fashion-catalogue { padding: clamp(8px, 1.5vw, 18px); border-radius: var(--showcase-radius); border: 1px solid var(--fashion-line); background: #fff; }
 [data-storefront-theme="tpl-digikala-1"] .fashion-catalogue-heading { padding-block-start: 8px; border: 0; }
 [data-storefront-theme="tpl-digikala-1"] .fashion-product-grid { gap: 8px; }
@@ -133,7 +112,6 @@
 @media (min-width: 1024px) {
   .showcase-sections .showcase-rail { top: 79px; }
   .fashion-header .fashion-extra-action { display: inline-flex; }
-  [data-storefront-theme="tpl-tech-1"] .showcase-hero[data-media="true"] { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); }
   [data-storefront-theme="tpl-electronic-1"] .showcase-hero[data-media="true"] { grid-template-columns: minmax(0, .78fr) minmax(0, 1.15fr); }
   [data-storefront-theme="tpl-electronic-1"] .showcase-hero:not([data-custom-image="true"]) .showcase-hero-media[data-count="3"] {
     grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); grid-template-rows: repeat(2, minmax(0, 1fr)); grid-auto-flow: column;

@@ -96,7 +96,7 @@ export const SellerStorefrontFooter: React.FC<SellerStorefrontFooterProps> = ({ 
 
   return (
     <>
-    {variant === 'themed' ? <footer id="store-footer" className="fashion-footer" data-storefront-theme={templateId}>
+    {variant === 'themed' ? <footer id="store-footer" className="fashion-footer" data-storefront-theme={templateId} style={config.accentColor ? { "--tpl-accent": config.accentColor } as React.CSSProperties : undefined}>
       <div className="fashion-footer-inner">
         <div className="fashion-footer-brand"><h2>{name}</h2>
           <p>© {toPersianDigits(year)} {name}</p>
@@ -108,7 +108,7 @@ export const SellerStorefrontFooter: React.FC<SellerStorefrontFooterProps> = ({ 
           <button onClick={() => openStaticPage('privacy')}>حریم خصوصی</button>
           <button onClick={() => openStaticPage('faq')}>سوالات متداول</button>
         </nav>
-        {templateId === 'tpl-modern-1' && <>
+        {(templateId === 'tpl-modern-1' || templateId === 'tpl-tech-1') && <>
           {config.custom?.showGuide !== false && <div className="nava-guide"><strong>{config.custom?.footerTitle || 'راهنمای خرید'}</strong>
             <button onClick={() => setIsTrackingModalOpen(true)}>پیگیری سفارش</button>
             <a href={pathForView('customer_profile', {storeSlug:currentStore.slug})}>حساب کاربری</a>
@@ -214,8 +214,8 @@ export const StorefrontBottomNav: React.FC = () => {
   const storeSlug = currentStore.slug;
   const tabs = [
     { label: 'خانه', Icon: Home, href: homePath, active: activeView === 'seller_storefront' && !atProducts, view: 'seller_storefront' as const },
-    ...(hasCatalogue ? [{ label: templateId === 'tpl-modern-1' ? 'دسته‌ها' : 'کالاها', Icon: LayoutGrid, href: homePath + '#products', active: activeView === 'seller_storefront' && atProducts, view: 'seller_storefront' as const }] : []),
-    ...(templateId === 'tpl-modern-1' ? [] : [{ label: 'علاقه‌مندی‌ها', Icon: Heart, href: pathForView('customer_wishlist', { storeSlug }), active: activeView === 'customer_wishlist', view: 'customer_wishlist' as const }]),
+    ...(hasCatalogue ? [{ label: (templateId === 'tpl-modern-1' || templateId === 'tpl-tech-1') ? 'دسته‌ها' : 'کالاها', Icon: LayoutGrid, href: homePath + '#products', active: activeView === 'seller_storefront' && atProducts, view: 'seller_storefront' as const }] : []),
+    ...((templateId === 'tpl-modern-1' || templateId === 'tpl-tech-1') ? [] : [{ label: 'علاقه‌مندی‌ها', Icon: Heart, href: pathForView('customer_wishlist', { storeSlug }), active: activeView === 'customer_wishlist', view: 'customer_wishlist' as const }]),
     { label: 'حساب من', Icon: User, href: pathForView('customer_profile', { storeSlug }), active: activeView === 'customer_profile', view: 'customer_profile' as const },
   ];
   const tabClass = 'relative flex min-h-11 min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-lg px-0.5 text-[11px] font-bold';

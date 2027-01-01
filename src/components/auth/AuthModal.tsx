@@ -1,3 +1,4 @@
+import { resolveTemplateConfig } from '../storefront/templates/templateTypes';
 import React, { useState, useEffect, useId, useRef } from 'react';
 import { PlatformLogo } from '../common/PlatformLogo';
 import { createPortal } from 'react-dom';
@@ -43,6 +44,8 @@ export const AuthModal: React.FC<Props> = ({
   const { success, error, info } = useToast();
   const { loginWithOTP } = useAuth();
   const { currentStore, setActiveView, setCurrentStore } = useStoreManager();
+  const tech = !central && currentStore?.ownerType === 'dropshipper' && currentStore.templateId === 'tpl-tech-1'
+    ? resolveTemplateConfig('tpl-tech-1', currentStore.templateConfig) : undefined;
   const titleId = useId();
   const fieldId = useId();
   const otpValidityId = useId();
@@ -201,6 +204,7 @@ export const AuthModal: React.FC<Props> = ({
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
+        style={tech ? { '--tpl-accent': tech.accentColor || '#e1ff00' } as React.CSSProperties : undefined}
         className={`auth-dialog bg-white w-full max-h-[calc(100dvh-1.5rem)] overflow-y-auto overscroll-contain shadow-2xl ${central ? 'central-auth-dialog max-w-[410px]' : 'max-w-[380px] rounded-2xl p-4 border border-slate-100 space-y-3'}`}
         onKeyDown={event => {
           if (event.key === 'Escape') { event.stopPropagation(); onClose(); return; }
@@ -218,8 +222,9 @@ export const AuthModal: React.FC<Props> = ({
         }}
         onClick={(e) => e.stopPropagation()}
       >
-        {!central && currentStore?.ownerType === 'dropshipper' && currentStore.templateId === 'tpl-modern-1' &&
-          <div className="nava-auth-name">{currentStore.name}</div>}
+        {tech && <img className="tech-login-photo" src={tech.custom?.loginPhoto} alt="" />}
+        {!central && currentStore?.ownerType === 'dropshipper' && (currentStore.templateId === 'tpl-modern-1' || currentStore.templateId === 'tpl-tech-1') &&
+          <div className="nava-auth-name" data-storefront-theme={currentStore.templateId}>{currentStore.name}</div>}
         <div className="flex items-center justify-between border-b border-slate-100 pb-2">
           <div className="flex items-center gap-2">
             <div className="w-8 h-8 shrink-0 rounded-xl bg-brand-soft text-brand-deep flex items-center justify-center">

@@ -84,6 +84,7 @@ export interface TemplateCustom {
   showGuide?: boolean;
   heroMobileImage?: string;
   storyPhoto?: string;
+  loginPhoto?: string;
   storyCaption?: string;
   storyHeading?: string;
   faqTitle?: string;
@@ -331,6 +332,7 @@ function bp(templateId: string, tagline: string, sections: string[], custom: Tem
   return { templateId, tagline, sections, custom };
 }
 
+export const TECH_MOBILE_IMAGE = '/templates/tech/mobile.webp';
 export const MODERN_MOBILE_IMAGE = '/templates/modern/mobile.webp';
 
 export const TEMPLATE_BLUEPRINTS: Record<string, TemplateBlueprint> = {
@@ -399,15 +401,22 @@ export const TEMPLATE_BLUEPRINTS: Record<string, TemplateBlueprint> = {
     brandsTitle: 'برندها',
     productsTitle: 'همه کالاها',
   }),
-  'tpl-tech-1': bp('tpl-tech-1', 'حرفه‌ای و خنک؛ کاتالوگ‌محور با گرید کامل', [
-    'announcement', 'hero', 'trustStrip', 'categoryRail', 'featured', 'brands',
-    'topRated', 'about', 'faq', 'products',
+  'tpl-tech-1': bp('tpl-tech-1', 'مشکی و لیمویی برای بازی و کالای دیجیتال', [
+    'announcement', 'hero', 'categoryRail', 'featured', 'banners', 'timedDeals',
+    'trustStrip', 'brands', 'bestsellers', 'products', 'about', 'faq',
   ], {
-    categoriesTitle: 'دسته‌بندی‌ها',
-    featuredTitle: 'منتخب تکنولوژی',
-    topRatedTitle: 'پرامتیازترین‌ها',
-    brandsTitle: 'برندها',
-    productsTitle: 'کاتالوگ کامل',
+    heroTitle: 'بازی را جدی بگیر', heroCtaText: 'خرید کنترلر',
+    heroImage: '/templates/tech/hero.webp',
+    categoriesTitle: 'دسته‌بندی‌ها', categoriesCount: 6,
+    featuredTitle: 'محبوب‌ترین‌ها', featuredCount: 8,
+    bestSellersTitle: 'پرفروش‌ها', bestsellersCount: 4,
+    productsTitle: 'همه محصولات', brandsTitle: 'برندها',
+    storyPhoto: '/templates/tech/about.webp', loginPhoto: '/templates/tech/login.webp',
+    storyCaption: 'به دنیای سخت‌افزار و گیمینگ خوش آمدید. اینجا می‌توانید تجهیزات بازی و لوازم جانبی دلخواهتان را انتخاب کنید.',
+    banners: [
+      { image: '/templates/tech/headset.webp', title: 'صدای بازی', link: '#products' },
+      { image: '/templates/tech/keyboard.webp', title: 'کیبورد مکانیکی', link: '#products' },
+    ],
   }),
 };
 
@@ -420,7 +429,7 @@ const optionalSections: Record<string, string[]> = {
   'tpl-electronic-1': ['featured', 'trustStrip', 'about'],
   'tpl-fashion-1': ['collections', 'banners', 'brands', 'featured', 'timedDeals', 'trustStrip', 'testimonials', 'faq'],
   'tpl-digikala-1': ['featured', 'trustStrip', 'about', 'testimonials'],
-  'tpl-tech-1': ['banners', 'discounted', 'timedDeals', 'testimonials'],
+  'tpl-tech-1': ['discounted', 'topRated', 'deals', 'campaign', 'testimonials', 'lookbook'],
 };
 
 function sectionLabel(key: string): string {
@@ -443,7 +452,7 @@ export function resolveTemplateConfig(templateId: string, saved?: TemplateConfig
   const savedSections = normalizeTemplateSections(base.sections, blueprint.sections) || [];
   // Older Modern stores may contain both names for a single block. Keep one
   // switch in the editor and preserve visibility when either name was enabled.
-  const modern = templateId === 'tpl-modern-1';
+  const modern = templateId === 'tpl-modern-1' || templateId === 'tpl-tech-1';
   const aliases = new Map([['allProducts','products'], ['heroSlides','hero'], ['categoryGrid','categoryRail'], ['promo','banners']]);
   const savedByKey = new Map<string, TemplateSection>();
   const orderedKeys: string[] = [];
@@ -478,8 +487,9 @@ export function resolveTemplateConfig(templateId: string, saved?: TemplateConfig
     for (const key of ['heroImage', 'lookbookImage', 'storyPhoto'] as const) {
       if (!savedCustom[key]) savedCustom[key] = blueprint.custom[key];
     }
-    if (savedCustom.heroMobileImage === '') savedCustom.heroMobileImage = MODERN_MOBILE_IMAGE;
+    if (savedCustom.heroMobileImage === '') savedCustom.heroMobileImage = templateId === 'tpl-tech-1' ? TECH_MOBILE_IMAGE : MODERN_MOBILE_IMAGE;
     const defaults = blueprint.custom.banners ?? [];
+    if (templateId === 'tpl-tech-1' && !savedCustom.loginPhoto) savedCustom.loginPhoto = blueprint.custom.loginPhoto;
     if (savedCustom.banners) {
       savedCustom.banners = savedCustom.banners.map((banner, index) =>
         !banner.image && defaults[index]?.image ? { ...banner, image: defaults[index].image } : banner);

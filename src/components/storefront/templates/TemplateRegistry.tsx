@@ -22,7 +22,7 @@ export const TEMPLATE_ACCENTS: Record<StoreTemplateId, string> = {
   'tpl-fashion-1': '#703738',
   'tpl-digikala-1': '#9f313d',
   'tpl-modern-1': '#a63d0b',
-  'tpl-tech-1': '#1b5673',
+  'tpl-tech-1': '#e1ff00',
 };
 
 export function resolveTemplateAccent(templateId: string, configAccent?: string): string {

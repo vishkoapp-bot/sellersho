@@ -37,6 +37,7 @@ export function templateImage(value: unknown): string {
   if (!isString(value)) return '';
   if (/^\/templates\/fashion\/(?:hero|categories|knitwear)\.webp$/.test(value)) return value;
   if (/^\/templates\/modern\/(?:hero|mobile|look|travel|glasses|about)\.webp$/.test(value)) return value;
+  if (/^\/templates\/tech\/(?:hero|mobile|headset|keyboard|about|login)\.webp$/.test(value)) return value;
   return isUploadPath(value, 'stores') ? value : '';
 }
 
@@ -107,7 +108,7 @@ export function cleanTemplateCustom(
     if (isString(value[key])) custom[key] = text(value[key], textFields[key][0]);
   }
   if (Object.hasOwn(value, 'logo')) custom.logo = storeLogo({}, value);
-  for (const key of ['heroImage', 'heroMobileImage', 'storyPhoto', 'lookbookImage'] as const) {
+  for (const key of ['heroImage', 'heroMobileImage', 'storyPhoto', 'loginPhoto', 'lookbookImage'] as const) {
     if (key in value) custom[key] = templateImage(value[key]);
   }
   for (const key of ['heroCtaLink', 'announcementLink', 'lookbookLink'] as const) {

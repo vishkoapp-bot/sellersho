@@ -128,14 +128,28 @@ test('removing the uploaded hero restores the Modern default without publishing 
     assert.equal(await page.evaluate(() => (window as any).batch8Fixture.publishedAppearance), undefined);
   }));
 
-test('Modern editor restores mobile and both promotion images in preview and published config', () =>
-  visit('/?panel=seller&tab=template&seller&template=modern&appearance-fixture',1440,async page => {
+for (const [theme, first, second] of [['modern','glasses','travel'],['tech','headset','keyboard']])
+test(theme + ' editor restores mobile and both promotion images in preview and published config', () =>
+  visit('/?panel=seller&tab=template&seller&template='+theme+'&appearance-fixture',1440,async page => {
     const frame = await (await page.waitForSelector('main iframe'))?.contentFrame();
     assert.ok(frame);
     for (const id of ['hero','banners']) {
       await page.$eval('#seller-template-section-'+id+' button[aria-label^="ویرایش"]', b => (b as HTMLButtonElement).click());
     }
-    for (const [slot,name] of ['mobile','glasses','travel'].entries()) {
+    if (theme === 'tech') {
+      await frame.waitForSelector('main[data-storefront-theme="tpl-tech-1"]');
+      await page.$eval('#seller-template-section-about button[aria-label^="ویرایش"]', b => (b as HTMLButtonElement).click());
+      for (const [label,asset] of [['تصویر بنر اصلی','hero'],['تصویر معرفی فروشگاه','about'],['تصویر ورود به حساب','login']]) {
+        const input = await page.$('input[type=file][aria-label="'+label+'"]');
+        assert.ok(input);
+        await (await input.toElement('input')).uploadFile('public/templates/fashion/hero.webp');
+        const remove = 'button[aria-label="حذف '+label+'"]';
+        await page.waitForSelector(remove);
+        await page.$eval(remove, b => (b as HTMLButtonElement).click());
+        await page.waitForSelector('img[alt="پیش‌نمایش '+label+'"][src="/templates/tech/'+asset+'.webp"]');
+      }
+    }
+    for (const [slot,name] of ['mobile',first,second].entries()) {
       const label = slot ? 'تصویر بنر تبلیغاتی' : 'تصویر موبایل بنر اصلی';
       const fields = await page.$$('input[type=file][aria-label="'+label+'"]');
       const input = await fields[slot === 2 ? 1 : 0].toElement('input');
@@ -143,12 +157,15 @@ test('Modern editor restores mobile and both promotion images in preview and pub
       const remove = 'button[aria-label="حذف '+label+'"]';
       await page.waitForSelector(remove);
       await page.$eval(remove, b => (b as HTMLButtonElement).click());
-      const path = '/templates/modern/'+name+'.webp';
+      const path = '/templates/'+theme+'/'+name+'.webp';
       await frame.waitForSelector(slot ? '#banners img[src="'+path+'"]' : '#hero source[srcset="'+path+'"]');
     }
     await clickText(page,'ذخیره و انتشار');
     await waitText(page,'ظاهر فروشگاه منتشر شد.');
     const custom = await page.evaluate(() => (window as any).batch8Fixture.publishedAppearance.templateConfig.custom);
-    assert.equal(custom.heroMobileImage,'/templates/modern/mobile.webp');
-    assert.deepEqual(custom.banners.map((b:{image:string})=>b.image),['/templates/modern/glasses.webp','/templates/modern/travel.webp']);
+    if (theme === 'tech') {
+      assert.deepEqual([custom.heroImage,custom.storyPhoto,custom.loginPhoto],['hero','about','login'].map(id => '/templates/tech/'+id+'.webp'));
+    }
+    assert.equal(custom.heroMobileImage,'/templates/'+theme+'/mobile.webp');
+    assert.deepEqual(custom.banners.map((b:{image:string})=>b.image),[first,second].map(id => '/templates/'+theme+'/'+id+'.webp'));
   }));

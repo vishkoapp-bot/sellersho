@@ -211,7 +211,7 @@ export const CartDrawer: React.FC = () => {
   const coupon = useCheckoutCoupon(couponStoreSlug, displayItems, customerUser.isLoggedIn ? customerUser.mobile : '');
   const displayStoreName = isDirectBuy ? directLine?.storeName : (cart[0]?.storeName ?? currentStore?.name);
   const centralCheckout = !routeStoreSlug && activeView !== 'seller_storefront' && currentStore?.ownerType !== 'dropshipper';
-  const modernCheckout = !centralCheckout && (currentStore?.templateId || 'tpl-modern-1') === 'tpl-modern-1';
+  const modernCheckout = !centralCheckout && ((currentStore?.templateId || 'tpl-modern-1') === 'tpl-modern-1' || (currentStore?.templateId || 'tpl-modern-1') === 'tpl-tech-1');
   const showSuggestions = isCartOpen && modernCheckout && effectiveStep === 'cart' && !!cart.length &&
     uniformCartStoreId === currentStore?.id && cleanTemplateCustom(currentStore?.templateConfig?.custom).showCartOffers !== false;
   const offerFeed = useStorefrontProducts(showSuggestions ? currentStore.slug : undefined);

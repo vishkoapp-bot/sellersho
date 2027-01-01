@@ -5,7 +5,7 @@ import { toPersianDigits } from '../../../utils/formatters';
 import { FallbackImage } from '../../common/FallbackImage';
 import { StorefrontLink, StorefrontLinkContext } from '../StorefrontLinks';
 import { publicStoreText, slideInterval, storeDisplayName } from './templateContent';
-import { MODERN_MOBILE_IMAGE, customText, heroSlidesOf, templateCustom, type TemplateConfig } from './templateTypes';
+import { TECH_MOBILE_IMAGE, MODERN_MOBILE_IMAGE, customText, heroSlidesOf, templateCustom, type TemplateConfig } from './templateTypes';
 
 export function StorefrontHero({ store, config, products, aside, modern }: {
   store: Store;
@@ -42,7 +42,9 @@ export function StorefrontHero({ store, config, products, aside, modern }: {
   const title = slide?.title || customText(config, 'heroTitle', storeDisplayName(store));
   const subtitle = slide?.subtitle || custom.heroSubtitle || publicStoreText(store.tagline);
   const image = slide?.image || custom.heroImage;
-  const mobile = modern && (slide?.mobileImage || (!slide?.image && (custom.heroMobileImage ?? (image === '/templates/modern/hero.webp' && MODERN_MOBILE_IMAGE))));
+  const mobileDefault = image === '/templates/tech/hero.webp' ? TECH_MOBILE_IMAGE
+    : image === '/templates/modern/hero.webp' ? MODERN_MOBILE_IMAGE : undefined;
+  const mobile = modern && (slide?.mobileImage || (!slide?.image && (custom.heroMobileImage ?? mobileDefault)));
   const samples = image ? [] : [...new Set(products.map(product => product.image || product.images?.[0]).filter(Boolean))].slice(0, 3);
   const media = image ? [image] : samples;
   return (
@@ -51,7 +53,7 @@ export function StorefrontHero({ store, config, products, aside, modern }: {
       onFocusCapture={() => setFocused(true)} onBlurCapture={event => { if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false); }}
       aria-label={count > 1 ? 'بنرهای فروشگاه' : undefined}>
       <div className="showcase-hero-copy">
-        <h1><StorefrontLink to={!image ? slide?.link : undefined}>{title}</StorefrontLink></h1>
+        <h1><StorefrontLink to={!image ? slide?.link : undefined}>{image === '/templates/tech/hero.webp' && title === 'بازی را جدی بگیر' ? <>بازی را <strong>جدی بگیر</strong></> : title}</StorefrontLink></h1>
         {subtitle && <p>{subtitle}</p>}
         <div className="showcase-hero-actions">
           <StorefrontLink to={custom.heroCtaLink} className="showcase-hero-cta" inactive="hide">{custom.heroCtaText || 'مشاهده کالاها'}<ArrowLeft size={19} aria-hidden="true" /></StorefrontLink>

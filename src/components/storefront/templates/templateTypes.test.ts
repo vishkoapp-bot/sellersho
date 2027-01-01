@@ -62,7 +62,7 @@ const allBlueprints: Record<string, string[]> = {
   'tpl-electronic-1': ['announcement', 'hero', 'categoryRail', 'deals', 'timedDeals', 'banners', 'bestsellers', 'brands', 'discounted', 'testimonials', 'faq', 'products'],
   'tpl-fashion-1': ['announcement', 'hero', 'categoryRail', 'products', 'lookbook', 'about'],
   'tpl-digikala-1': ['announcement', 'hero', 'categoryRail', 'deals', 'timedDeals', 'banners', 'brands', 'bestsellers', 'discounted', 'topRated', 'campaign', 'faq', 'products'],
-  'tpl-tech-1': ['announcement', 'hero', 'trustStrip', 'categoryRail', 'featured', 'brands', 'topRated', 'about', 'faq', 'products'],
+  'tpl-tech-1': ['announcement', 'hero', 'categoryRail', 'featured', 'banners', 'timedDeals', 'trustStrip', 'brands', 'bestsellers', 'products', 'about', 'faq'],
 };
 
 test('dict-form sections resolve to blueprint order for all five templates', () => {
@@ -135,8 +135,9 @@ test('fashion macro falls back to the first product photo when the category has 
   assert.deepEqual(entries.map((e) => e.image), ['digital-prod.jpg', 'appliances-cat.jpg']);
 });
 
-test('Modern switches persist independently for every section after reordering and saving', () => {
-  const config = resolveTemplateConfig('tpl-modern-1', {sections:{heroSlides:false, promo:false, categoryGrid:false, allProducts:false}});
+for (const theme of ['tpl-modern-1','tpl-tech-1'])
+test(theme + ' switches persist independently for every section after reordering and saving', () => {
+  const config = resolveTemplateConfig(theme, {sections:{heroSlides:false, promo:false, categoryGrid:false, allProducts:false}});
   const sections = normalizeTemplateSections(config.sections)!;
   assert.equal(sections.length,18);
   for (const key of ['hero','banners','products','categoryRail']) {
@@ -146,7 +147,7 @@ test('Modern switches persist independently for every section after reordering a
   for (const section of sections) {
     for (const enabled of [false,true]) {
       const ordered = [sections[0], ...reverse].map(item => ({...item, enabled: item === section ? enabled : !enabled}));
-      const saved = resolveTemplateConfig('tpl-modern-1',{sections:ordered});
+      const saved = resolveTemplateConfig(theme,{sections:ordered});
       assert.deepEqual(orderedEnabledSections(saved), ordered.filter(item => item.enabled).map(item => item.key),section.key);
     }
   }

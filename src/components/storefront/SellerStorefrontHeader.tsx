@@ -109,7 +109,7 @@ export const SellerStorefrontHeader: React.FC<Props> = ({
     const cfg = resolveTemplateConfig(templateId, currentStore.templateConfig);
     const custom = templateCustom(cfg);
     const groups = groupProductsByCategory(storefrontProducts(currentStore, navigationProducts ?? products), categories, custom.categoryOverrides);
-    const modern = templateId === 'tpl-modern-1';
+    const modern = (templateId === 'tpl-modern-1' || templateId === 'tpl-tech-1');
     const navItems = (modern ? groups : groups.slice(0, 3)).map(g => ({ title: g.title, slug: g.slug }));
     const storeSlug = routeStoreSlug || currentStore.slug;
     const homePath = pathForView('seller_storefront', { storeSlug });

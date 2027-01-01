@@ -756,12 +756,12 @@ export const ProductDetailView: React.FC<{ product: Product; onBack: () => void 
         )}
         <p className={themed ? 'text-sm leading-6 text-[var(--fashion-muted)]' : 'text-sm leading-6 text-slate-600'}>{shippingExplainer} {checkoutPaymentTitle}.</p>
         <ProductDetailAssurances product={displayProduct} fashion={themed} />
-        {pdpTheme.templateId !== 'tpl-modern-1' && <ProductDetailTabs product={displayProduct} fashion={themed} />}
+        {(pdpTheme.templateId !== 'tpl-modern-1' && pdpTheme.templateId !== 'tpl-tech-1') && <ProductDetailTabs product={displayProduct} fashion={themed} />}
 
       </div>
-      {pdpTheme.templateId === 'tpl-modern-1' && <div className="nava-details"><ProductDetailTabs modern product={displayProduct} fashion={themed}/></div>}
-      {(pdpTheme.templateId !== 'tpl-modern-1' || cleanTemplateCustom(pdpStore?.templateConfig?.custom).showRelated !== false) &&
-        <ProductDetailRelated products={related} modern={pdpTheme.templateId === 'tpl-modern-1'} fashion={themed} onOpen={openProductDetail} />}
+      {(pdpTheme.templateId === 'tpl-modern-1' || pdpTheme.templateId === 'tpl-tech-1') && <div className="nava-details"><ProductDetailTabs modern product={displayProduct} fashion={themed}/></div>}
+      {((pdpTheme.templateId !== 'tpl-modern-1' && pdpTheme.templateId !== 'tpl-tech-1') || cleanTemplateCustom(pdpStore?.templateConfig?.custom).showRelated !== false) &&
+        <ProductDetailRelated products={related} modern={(pdpTheme.templateId === 'tpl-modern-1' || pdpTheme.templateId === 'tpl-tech-1')} fashion={themed} onOpen={openProductDetail} />}
       </div>
 
     </div>

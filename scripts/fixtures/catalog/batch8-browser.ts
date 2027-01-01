@@ -70,6 +70,10 @@ export function batch8Browser({
       const path = '/templates/modern/' + id + '.webp';
       images.set(path, await readFile(join('public',path)));
     }
+    for (const id of ['hero','mobile','headset','keyboard','about','login']) {
+      const path = '/templates/tech/' + id + '.webp';
+      images.set(path, await readFile(join('public',path)));
+    }
     images.set('/static/uploads/stores/fixture-upload.webp', images.get('/templates/fashion/hero.webp')!);
     for (const path of extraImages) images.set(path, await readFile(join('public', path)));
     if (inlineVazirmatn) {

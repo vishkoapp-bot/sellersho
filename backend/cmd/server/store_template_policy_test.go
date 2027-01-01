@@ -225,3 +225,12 @@ func TestModernTemplateAssetsAndShoppingPoints(t *testing.T) {
 		}
 	}
 }
+
+func TestTechTemplateImages(t *testing.T) {
+	policy := testTemplatePolicy()
+	raw := json.RawMessage(`{"custom":{"heroImage":"/templates/tech/hero.webp","heroMobileImage":"/templates/tech/mobile.webp","storyPhoto":"/templates/tech/about.webp","loginPhoto":"/templates/tech/login.webp","banners":[{"image":"/templates/tech/headset.webp"},{"image":"/templates/tech/keyboard.webp"}]}}`)
+	cleaned := policy.clean(raw, "tpl-tech-1", true)
+	if policy.invalid || strings.Count(string(cleaned), "/templates/tech/") != 6 {
+		t.Fatalf("tech defaults lost: %s", cleaned)
+	}
+}

@@ -6,7 +6,7 @@ import { mapBackendProduct } from '../../context/ProductContext';
 import { isKnownTemplateId, TEMPLATE_ACCENTS, resolveTemplateAccent } from '../storefront/templates/TemplateRegistry';
 import {
   blueprintFor,
-  MODERN_MOBILE_IMAGE,
+  MODERN_MOBILE_IMAGE, TECH_MOBILE_IMAGE,
   canonicalSectionKey,
   DEFAULT_TEMPLATE_SECTIONS,
   heroSlidesOf,
@@ -505,7 +505,8 @@ export const SellerTemplateTab: React.FC = () => {
     setCustom({ categoryOverrides: remaining });
   };
 
-  const modern = selectedId === 'tpl-modern-1';
+  const modern = selectedId === 'tpl-modern-1' || selectedId === 'tpl-tech-1';
+  const mobileDefault = selectedId === 'tpl-tech-1' ? TECH_MOBILE_IMAGE : MODERN_MOBILE_IMAGE;
   const blueprint = blueprintFor(selectedId);
   const defaults = modern ? blueprint?.custom : undefined;
   const productSelect = (value: string, select: (link: string) => void) => {
@@ -538,7 +539,7 @@ export const SellerTemplateTab: React.FC = () => {
       renderFields={(item, update) => (
         <>
           <ImageField label="تصویر اسلاید" defaultImage={defaults?.heroImage} value={str(item.image)} onChange={(v) => update({ image: v })} />
-          {modern && <ImageField label="تصویر موبایل اسلاید" defaultImage={MODERN_MOBILE_IMAGE} value={str(item.mobileImage)} onChange={mobileImage => update({ mobileImage })} />}
+          {modern && <ImageField label="تصویر موبایل اسلاید" defaultImage={mobileDefault} value={str(item.mobileImage)} onChange={mobileImage => update({ mobileImage })} />}
           <TextField label="تیتر اسلاید" value={str(item.title)} onChange={(v) => update({ title: v })} />
           <TextField label="زیرتیتر اسلاید" limitKey="bannerSubtitle" value={str(item.subtitle)} onChange={(v) => update({ subtitle: v })} />
           <DestinationField label="مقصد اسلاید" value={str(item.link)} onChange={(v) => update({ link: v })} />
@@ -573,7 +574,7 @@ export const SellerTemplateTab: React.FC = () => {
       <DestinationField label="مقصد دکمه" value={str(custom.heroCtaLink)} onChange={(v) => setCustom({ heroCtaLink: v })} />
       <ImageField label="تصویر بنر اصلی" defaultImage={defaults?.heroImage} value={str(custom.heroImage)} onChange={(v) => setCustom({ heroImage: v })} />
       {modern && <>
-        <ImageField label="تصویر موبایل بنر اصلی" defaultImage={MODERN_MOBILE_IMAGE} value={custom.heroMobileImage ?? (custom.heroImage === defaults?.heroImage ? MODERN_MOBILE_IMAGE : '')}
+        <ImageField label="تصویر موبایل بنر اصلی" defaultImage={mobileDefault} value={custom.heroMobileImage ?? (custom.heroImage === defaults?.heroImage ? mobileDefault : '')}
           onChange={heroMobileImage => setCustom({ heroMobileImage })}/>
         <p className="text-xs leading-6">برای دسکتاپ تصویر افقی ۳ به ۱ با فضای خالی سمت راست و برای موبایل تصویر مربعی با فضای خالی در بالا انتخاب کن.</p>
       </>}
@@ -801,7 +802,7 @@ export const SellerTemplateTab: React.FC = () => {
                       ) : null}
                     </span>
                     {tagline ? <span className="mt-1 block text-xs leading-5 text-slate-500">{tagline}</span> : null}
-                    {/^\/templates\/(?:modern|fashion|tech|electronic|digikala)-thumb\.svg$/.test(meta.thumbnailUrl) ? <img src={meta.thumbnailUrl === '/templates/modern-thumb.svg' ? '/templates/modern/hero.webp' : meta.thumbnailUrl} alt="" loading="lazy" onError={(e) => { e.currentTarget.style.display = 'none'; }} className="mt-2 h-16 w-full rounded-lg object-contain bg-slate-100" /> : null}
+                    {/^\/templates\/(?:modern|fashion|tech|electronic|digikala)-thumb\.svg$/.test(meta.thumbnailUrl) ? <img src={id === 'tpl-tech-1' ? '/templates/tech/hero.webp' : meta.thumbnailUrl === '/templates/modern-thumb.svg' ? '/templates/modern/hero.webp' : meta.thumbnailUrl} alt="" loading="lazy" onError={(e) => { e.currentTarget.style.display = 'none'; }} className="mt-2 h-16 w-full rounded-lg object-contain bg-slate-100" /> : null}
                     {preset ? (
                       <span className="mt-2 inline-block h-4 w-4 rounded-lg border border-slate-200" style={{ backgroundColor: preset }} />
                     ) : null}
@@ -844,6 +845,7 @@ export const SellerTemplateTab: React.FC = () => {
                     <div key={key} className="my-3 flex items-center justify-between gap-2 text-xs">
                       {label}<Switch ariaLabel={label} checked={custom[key] !== false} onChange={() => setCustom({[key]:custom[key] === false})}/>
                     </div>)}
+                  {selectedId === 'tpl-tech-1' && <ImageField label="تصویر ورود به حساب" defaultImage={defaults?.loginPhoto} value={str(custom.loginPhoto)} onChange={loginPhoto => setCustom({loginPhoto})}/>}
                   <p className="text-xs leading-6">رنگ انتخابی روی صفحهٔ کالا، حساب و سبد هم اعمال می‌شود. قیمت، ثبت سفارش، پرداخت، ورود و اطلاعات حساب از سامانه خوانده می‌شوند.</p>
                 </details>}
                 {modern && <div id="seller-template-section-footer">{titleField('footerTitle','عنوان راهنمای پایین صفحه')}</div>}

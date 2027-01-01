@@ -40,7 +40,7 @@ test('the storefront search link opens at the desktop header on a direct visit',
     const position = await page.$eval('header form[role="search"]', form => {
       const header = form.closest('header')!.getBoundingClientRect();
       const panel = form.getBoundingClientRect();
-      return panel.top >= header.bottom && panel.top - header.bottom < 16 && panel.left >= 0 && panel.right <= innerWidth;
+      return panel.top >= header.top && panel.bottom <= header.bottom && panel.left >= 0 && panel.right <= innerWidth;
     });
     assert.equal(position, true);
   }));

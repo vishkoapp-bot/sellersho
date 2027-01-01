@@ -1,5 +1,6 @@
 @import './showcase.css';
 @import './modern.css';
+@import './tech.css';
 
 /* Shared palette keeps the storefront chrome and editorial content in one system. */
 .fashion-storefront,

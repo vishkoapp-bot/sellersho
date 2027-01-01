@@ -58,6 +58,8 @@ func (p *templatePolicy) validLink(target string) bool {
 func (p *templatePolicy) validImage(value string) bool {
 	switch value {
 	case "", "/templates/fashion/hero.webp", "/templates/fashion/categories.webp", "/templates/fashion/knitwear.webp",
+		"/templates/tech/hero.webp", "/templates/tech/mobile.webp", "/templates/tech/headset.webp",
+		"/templates/tech/keyboard.webp", "/templates/tech/about.webp", "/templates/tech/login.webp",
 		"/templates/modern/hero.webp", "/templates/modern/mobile.webp", "/templates/modern/glasses.webp",
 		"/templates/modern/travel.webp", "/templates/modern/about.webp", "/templates/modern/look.webp":
 		return true
@@ -85,7 +87,7 @@ func (p *templatePolicy) field(key string, value any) bool {
 		return isText && p.validLink(text)
 	case "slug":
 		return isText && p.validLink("category:"+text)
-	case "heroMobileImage", "mobileImage", "storyPhoto", "heroImage", "lookbookImage", "image":
+	case "heroMobileImage", "mobileImage", "storyPhoto", "loginPhoto", "heroImage", "lookbookImage", "image":
 		return isText && p.validImage(text)
 	case "logo":
 		// The bundled fashion images can fill a template slot, but branding

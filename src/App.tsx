@@ -290,8 +290,9 @@ export const AppContent: React.FC = () => {
   return (
     <div className="min-h-screen bg-[#f8f6ef] flex justify-center text-slate-800 antialiased font-sans">
       <SeoManager />
-      <div className={shellClass} data-nava={currentStore?.ownerType === 'dropshipper' && (routeStoreSlug || activeView === 'seller_storefront') && (currentStore.templateId || 'tpl-modern-1') === 'tpl-modern-1' ? 'true' : undefined}
-        style={currentStore?.templateId === 'tpl-modern-1' && typeof currentStore.templateConfig?.accentColor === 'string' && /^#[a-f0-9]{6}$/i.test(currentStore.templateConfig.accentColor)
+      <div className={shellClass} data-tech={currentStore?.ownerType === 'dropshipper' && (routeStoreSlug || activeView === 'seller_storefront') && currentStore.templateId === 'tpl-tech-1' ? true : undefined}
+        data-nava={currentStore?.ownerType === 'dropshipper' && (routeStoreSlug || activeView === 'seller_storefront') && (currentStore.templateId || 'tpl-modern-1') === 'tpl-modern-1' ? 'true' : undefined}
+        style={(currentStore?.templateId === 'tpl-modern-1' || currentStore?.templateId === 'tpl-tech-1') && typeof currentStore.templateConfig?.accentColor === 'string' && /^#[a-f0-9]{6}$/i.test(currentStore.templateConfig.accentColor)
           ? { '--tpl-accent': currentStore.templateConfig?.accentColor } as React.CSSProperties : undefined}>
         {/* Developer & Multi-Role Navigation Bar */}
         <RoleSwitcherBar />

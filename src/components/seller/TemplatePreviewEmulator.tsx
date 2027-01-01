@@ -73,7 +73,7 @@ export const TemplatePreviewEmulator: React.FC<TemplatePreviewEmulatorProps> = (
     if (!frameDocument?.defaultView || !activeSection) return;
     const aliases: Record<string, string> = { allProducts: 'products', heroSlides: 'hero', promo: 'banners' };
     const otherBlocks: Record<string, string> = {
-      ...(templateId !== 'tpl-modern-1' ? {trustStrip: 'store-trust-badges'} : {}), testimonials: 'store-testimonials', categoryGrid: 'store-category-cards',
+      ...((templateId !== 'tpl-modern-1' && templateId !== 'tpl-tech-1') ? {trustStrip: 'store-trust-badges'} : {}), testimonials: 'store-testimonials', categoryGrid: 'store-category-cards',
       collections: 'store-collections', brands: 'store-brands',
     };
     const section = otherBlocks[activeSection]
@@ -90,7 +90,7 @@ export const TemplatePreviewEmulator: React.FC<TemplatePreviewEmulatorProps> = (
 
   const desktopScale = Math.min(1, Math.max(0, stageWrapWidth - 2) / DESKTOP_STAGE_WIDTH);
   const resolvedConfig = resolveTemplateConfig(templateId, config);
-  const modern = templateId === 'tpl-modern-1';
+  const modern = (templateId === 'tpl-modern-1' || templateId === 'tpl-tech-1');
   const logo = storeLogo(store, resolvedConfig.custom);
   const hasCatalogue = orderedEnabledSections(resolvedConfig)
     .some(section => section === 'products' || section === 'allProducts');

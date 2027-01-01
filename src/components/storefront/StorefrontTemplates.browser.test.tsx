@@ -9,7 +9,7 @@ const buyPanel = '.storefront-buy-panel:not(.storefront-buy-panel--floating)';
 const themes = {
   modern: 'rgb(255, 250, 245)',
   electronic: 'rgb(250, 246, 239)',
-  tech: 'rgb(242, 246, 248)',
+  tech: 'rgb(6, 6, 6)',
   digikala: 'rgb(248, 246, 244)',
 };
 
@@ -189,3 +189,18 @@ for (const [template, paper] of Object.entries(themes)) {
       assert.ok(await page.$('nav[aria-label="منوی پایین ویترین"] button[aria-label^="سبد خرید"]'));
     }));
 }
+
+test('Tech serves the approved artwork and switches mobile sources and catalogue ordering', () =>
+  visit(storefront + '?template=tech&pdp-flow', 1366, async page => {
+    await page.waitForSelector('.tech-sort button', {visible:true});
+    await page.waitForFunction(() => document.querySelector<HTMLImageElement>('#hero img')?.naturalWidth);
+    const source = () => page.$eval('#hero img', node => new URL((node as HTMLImageElement).currentSrc).pathname);
+    assert.equal(await source(), '/templates/tech/hero.webp');
+    assert.deepEqual(await page.$$eval('#banners img', list => list.map(img => img.getAttribute('src'))),
+      ['/templates/tech/headset.webp','/templates/tech/keyboard.webp']);
+    await page.click('.tech-sort button:nth-child(3)');
+    assert.equal(await page.$eval('#products select', el => (el as HTMLSelectElement).value), 'cheapest');
+    await page.setViewport({width:390,height:840});
+    await page.waitForFunction(() => document.querySelector<HTMLImageElement>('#hero img')?.currentSrc.endsWith('/templates/tech/mobile.webp'));
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth),390);
+  }));

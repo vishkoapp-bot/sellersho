@@ -5,7 +5,9 @@ import { useAuth } from '../../context/AuthContext';
 import { workspaceLinks } from '../common/WorkspaceMenu';
 import { ApiError, isMockMode } from '../../services/apiClient';
 import { authApi } from '../../services/authApi';
-import { ArrowRight, User, Package, Heart, ShieldCheck, LogOut, ChevronLeft, Wallet, RotateCcw } from 'lucide-react';
+import { User, Package, Heart, ShieldCheck, LogOut, ChevronLeft, Wallet, RotateCcw, Pencil } from 'lucide-react';
+import { CustomerWorkspace, accountPages, type AccountSection } from '../customer/CustomerWorkspace';
+import { CustomerPurchases } from '../customer/CustomerPurchases';
 import { orderApi } from '../../services/orderApi';
 import { toPersianDigits } from '../../utils/formatters';
 import { HelpExplainer } from '../common/HelpExplainer';
@@ -16,65 +18,11 @@ const AccountOrders = lazy(() => import('./CustomerOrdersView').then(module => (
 const AccountWishlist = lazy(() => import('./CustomerWishlistView').then(module => ({ default: module.CustomerWishlistView })));
 const AccountTerms = lazy(() => import('./StaticPageView').then(module => ({ default: module.StaticPageView })));
 
-type AccountSection = 'orders' | 'returns' | 'wishlist' | 'terms';
-
-function readAccountSection(): AccountSection | null {
+function readAccountSection(direct?: 'orders' | 'wishlist'): AccountSection | null {
+  if (direct) return direct === 'orders' && window.location.hash === '#returns' ? 'returns' : direct;
   const section = new URLSearchParams(window.location.search).get('section');
-  return section === 'orders' || section === 'returns' || section === 'wishlist' || section === 'terms' ? section : null;
+  return section && Object.hasOwn(accountPages, section) ? section as AccountSection : null;
 }
-
-type AccountLayoutProps = React.PropsWithChildren<{
-  title: string;
-  onBack: () => void;
-  extra?: React.ReactNode;
-  central: boolean;
-  embedded?: boolean;
-  backLabel?: string;
-}>;
-
-export const CustomerAccountLayout: React.FC<AccountLayoutProps> = ({
-  title, onBack, extra, central, embedded = false, backLabel = 'بازگشت به فروشگاه', children,
-}) => {
-  const Container = central ? 'main' : 'div';
-  const tone = {
-    '--account-accent': central ? 'var(--shop-forest, #164638)' : 'var(--color-brand-deep)',
-    '--account-soft': central ? 'var(--shop-soft, #edf2e9)' : 'var(--color-brand-soft)',
-    '--account-bg': central ? 'var(--shop-bg, #f8f6ef)' : 'var(--color-slate-50)',
-    '--account-ink': central ? 'var(--shop-ink, #172d26)' : 'var(--color-slate-900)',
-    '--account-line': central ? 'var(--shop-line, #dde2d7)' : 'var(--color-slate-200)',
-    '--account-muted': central ? 'var(--shop-muted, #4f6359)' : 'var(--color-slate-600)',
-    '--account-radius': central ? 'var(--shop-radius, 16px)' : '1rem',
-  } as React.CSSProperties;
-  if (embedded) {
-    return (
-      <div className="min-w-0">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-base font-extrabold sm:text-lg">{title}</h2>
-          {extra}
-        </div>
-        {children}
-      </div>
-    );
-  }
-  return (
-    <Container id={central ? 'main-content' : undefined} tabIndex={central ? -1 : undefined} style={tone}
-      className="flex-1 bg-[var(--account-bg)] text-[var(--account-ink)]">
-      <div className={central ? 'central-wrap pb-12 pt-5 sm:pt-8' : 'mx-auto w-full max-w-6xl px-4 pb-12 pt-5 sm:px-6 sm:pt-9 lg:px-8'}>
-        <header className={`mb-5 flex flex-wrap items-center justify-between gap-3 sm:mb-7 ${central ? 'border-b border-[var(--account-line)] pb-4 sm:pb-5' : ''}`}>
-          <div className="flex min-w-0 items-center gap-3">
-            <button type="button" onClick={onBack} aria-label={backLabel}
-              className="grid size-11 shrink-0 place-items-center rounded-xl border border-[var(--account-line)] bg-white text-[var(--account-accent)] hover:bg-[var(--account-soft)]">
-              <ArrowRight className="size-5" aria-hidden="true" />
-            </button>
-            <h1 className={central ? 'central-page-title' : 'min-w-0 break-words text-xl font-black sm:text-3xl'}>{title}</h1>
-          </div>
-          {extra}
-        </header>
-        {children}
-      </div>
-    </Container>
-  );
-};
 
 type AccountRowProps = React.PropsWithChildren<{
   title: string;
@@ -109,7 +57,11 @@ export const CustomerReturnsMenuRow: React.FC<{
   </AccountRow>
 );
 
-export const CustomerProfileView: React.FC<{ onBack: () => void }> = ({ onBack }) => {
+export const CustomerProfileView: React.FC<{
+  onBack: () => void;
+  direct?: 'orders' | 'wishlist';
+  storeTools?: React.ReactNode;
+}> = ({ onBack, direct, storeTools }) => {
   const {
     customerUser, logoutCustomer, orders, wishlistIds, currentStore, routeStoreSlug,
     setActiveView, formatPrice,
@@ -131,16 +83,30 @@ export const CustomerProfileView: React.FC<{ onBack: () => void }> = ({ onBack }
       setActivatingCustomer(false);
     }
   };
-  const [section, setSection] = useState(readAccountSection);
+  const [section, setSection] = useState(() => readAccountSection(direct));
   const accountContentRef = useRef<HTMLDivElement>(null);
   const accountMenuRef = useRef<HTMLElement>(null);
   const menuOrigin = useRef<AccountSection | null>(null);
   useEffect(() => {
-    const restoreSection = () => setSection(readAccountSection());
+    const restoreSection = () => setSection(readAccountSection(direct));
     window.addEventListener('popstate', restoreSection);
-    return () => window.removeEventListener('popstate', restoreSection);
-  }, []);
+    window.addEventListener('hashchange', restoreSection);
+    return () => {
+      window.removeEventListener('popstate', restoreSection);
+      window.removeEventListener('hashchange', restoreSection);
+    };
+  }, [direct]);
+  const goToProfile = () => setActiveView('customer_profile', { storeSlug: routeStoreSlug ?? undefined });
   const openSection = (next: AccountSection) => {
+    if (next === section) return;
+    if (direct === 'orders' && (next === 'returns' || next === 'orders')) {
+      const url = new URL(window.location.href);
+      url.hash = next === 'returns' ? 'returns' : '';
+      window.history.replaceState(window.history.state, '', url);
+      setSection(next);
+      return;
+    }
+    if (direct) goToProfile();
     const url = new URL(window.location.href);
     url.searchParams.set('section', next);
     if (section) window.history.replaceState(window.history.state, '', url);
@@ -152,6 +118,8 @@ export const CustomerProfileView: React.FC<{ onBack: () => void }> = ({ onBack }
   };
 
   const backToAccountMenu = () => {
+    if (direct) return goToProfile();
+    if (!section) return window.scrollTo(0, 0);
     menuOrigin.current ??= section;
     if (window.history.state?.fromAccountMenu) {
       window.history.back();
@@ -172,12 +140,13 @@ export const CustomerProfileView: React.FC<{ onBack: () => void }> = ({ onBack }
   const [nameSaved, setNameSaved] = useState(false);
   const capabilities = currentUser?.capabilities;
   const canShop = !!capabilities?.includes('customer') || (isMockMode() && customerUser.isLoggedIn);
-  const accountSection = canShop ? section : null;
+  const accountSection = section === 'panels' ? (central ? section : null)
+    : canShop || section === 'details' || section === 'menu' ? section : null;
   useEffect(() => {
     if (accountSection) {
       const content = accountContentRef.current;
       content?.focus({ preventScroll: true });
-      content?.scrollIntoView({ block: 'start', behavior: 'instant' });
+      window.scrollTo(0, 0);
     } else if (menuOrigin.current) {
       const origin = accountMenuRef.current?.querySelector<HTMLButtonElement>(
         `[data-account-section="${menuOrigin.current}"]`,
@@ -235,7 +204,7 @@ export const CustomerProfileView: React.FC<{ onBack: () => void }> = ({ onBack }
   };
 
   const workspaceNavigation = panels.length > 0 && (
-    <nav aria-labelledby="account-panels-title" className={`overflow-hidden rounded-[var(--account-radius)] border border-[var(--account-line)] bg-white ${central ? 'central-account-workspaces' : ''}`}>
+    <nav aria-labelledby="account-panels-title" className="buyer-card buyer-panels">
       <h2 id="account-panels-title" className="px-4 pb-2 pt-4 text-base font-bold sm:px-5">پنل‌های من</h2>
       {panels.map(({ view, title, icon: Icon, href }) => (
           <a key={view} href={href} onClick={event => followStoreLink(event, () => setActiveView(view))}
@@ -248,99 +217,131 @@ export const CustomerProfileView: React.FC<{ onBack: () => void }> = ({ onBack }
     </nav>
   );
 
-  return (
-    <CustomerAccountLayout title="پروفایل کاربری من" onBack={accountSection ? backToAccountMenu : onBack} central={central}
-      backLabel={accountSection ? 'بازگشت به منوی حساب' : undefined}
-      extra={<button type="button" onClick={logout} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-rose-200 bg-white px-3 text-sm font-bold text-rose-800 hover:bg-rose-50">
-        <LogOut className="size-4" aria-hidden="true" /> خروج
-      </button>}>
-      <div className={central ? 'central-account-grid' : 'grid items-start gap-4'}>
-        <div className={central ? 'central-account-profile min-w-0' : 'space-y-4'}>
-          <section className="rounded-[var(--account-radius)] border border-[var(--account-line)] bg-white p-4 sm:p-5" aria-label="مشخصات حساب">
-            <div className="flex flex-wrap items-center gap-3">
-              <span className="grid size-12 shrink-0 place-items-center rounded-xl bg-[var(--account-soft)] text-[var(--account-accent)]">
-                <User className="size-6" aria-hidden="true" />
-              </span>
-              <div className="min-w-0">
-                <h2 className="break-words text-base font-bold"><bdi>{fullName || 'مشخصات حساب'}</bdi></h2>
-                <bdi dir="ltr" className="inline-block select-text text-sm font-semibold tabular-nums text-[var(--account-muted)]">{toPersianDigits(mobile)}</bdi>
-              </div>
-            </div>
-            <p className="mt-3 flex items-center gap-2 text-[13px] font-medium text-[var(--account-muted)]">
-              <ShieldCheck className="size-4" aria-hidden="true" /> شمارهٔ موبایل تأیید شده
-            </p>
-            {customerUser.nationalCode && <p className="mt-2 border-t border-slate-100 pt-2 text-xs text-slate-600">
-              کد ملی <bdi dir="ltr" className="ms-1 select-text font-bold">{toPersianDigits(customerUser.nationalCode)}</bdi>
-            </p>}
-            {(editingName || !fullName) ? (
-              <form onSubmit={saveName} className="mt-4 space-y-2 border-t border-[var(--account-line)] pt-4">
-                <label htmlFor="account-full-name" className="block text-sm font-bold">نام و نام خانوادگی</label>
-                <input id="account-full-name" name="fullName" autoComplete="name" value={nameDraft}
-                  onChange={event => setNameDraft(event.target.value)} required disabled={savingName}
-                  aria-invalid={nameError ? true : undefined} aria-describedby={nameError ? 'account-name-error' : undefined}
-                  className="min-h-11 w-full rounded-xl border border-[var(--account-line)] px-3 text-base" />
-                {nameError && <p id="account-name-error" role="alert" className="text-sm text-rose-800">{nameError}</p>}
-                <div className="flex flex-wrap gap-2">
-                  <button type="submit" disabled={savingName} className="min-h-11 rounded-xl bg-[var(--account-accent)] px-4 text-sm font-bold text-white disabled:opacity-60">
-                    {savingName ? 'در حال ذخیره…' : 'ذخیرهٔ نام'}
-                  </button>
-                  {fullName && <button type="button" disabled={savingName} onClick={() => setEditingName(false)} className="min-h-11 px-3 text-sm">انصراف</button>}
-                </div>
-              </form>
-            ) : (
-              <button type="button" onClick={() => {
-                setNameDraft(fullName);
-                setNameError('');
-                setNameSaved(false);
-                setEditingName(true);
-              }} className="min-h-11 text-sm font-bold text-[var(--account-accent)] underline underline-offset-4">ویرایش نام</button>
-            )}
-            {nameSaved && <p role="status" className="mt-2 text-sm text-[var(--account-muted)]">نام ذخیره شد.</p>}
-          </section>
-          {!central && <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white p-4 text-xs">
-            <span className="flex items-center gap-1.5 font-bold">
-              <Wallet className="size-4 text-[var(--account-accent)]" aria-hidden="true" /> کیف پول و پاداش خرید
-              <HelpExplainer text="مبالغ کش‌بک و بازگشت وجه خریدهای قبلی شما به صورت خودکار در فاکتورهای بعدی اعمال می‌شود." />
-            </span>
-            <strong>{formatPrice(isMockMode() ? 340000 : 0)} تومان</strong>
-          </div>}
+  const identity = (
+    <section className={`buyer-card buyer-identity ${!accountSection && fullName && central ? 'buyer-green' : ''}`} aria-label="مشخصات حساب">
+      <div className="buyer-person">
+        <span className="buyer-avatar">{fullName ? fullName[0] : <User size={22} />}</span>
+        <div className="min-w-0">
+          <h2 className="break-words text-base font-bold"><bdi>{fullName || 'مشخصات حساب'}</bdi></h2>
+          <bdi dir="ltr" className="inline-block select-text text-sm font-semibold tabular-nums opacity-85">{toPersianDigits(mobile)}</bdi>
         </div>
-
-        {workspaceNavigation}
-        {central && currentUser && isSessionReady && (!canShop || !capabilities?.includes('seller') || !capabilities?.includes('supplier')) && (
-          <section aria-label="افزودن نقش" className="mb-4 grid gap-2 rounded-[var(--account-radius)] border border-[var(--account-line)] bg-white p-4 text-sm">
-            {!canShop && <button className="central-button" type="button" disabled={activatingCustomer} onClick={() => void activateCustomer()}>
-              {activatingCustomer ? 'در حال فعال‌سازی…' : 'فعال‌سازی خرید با همین حساب'}
-            </button>}
-            {activationError && <p role="alert">{activationError}</p>}
-            {!capabilities?.includes('seller') && <a className="central-button central-button--outline" href="/become-seller#start">افزودن نقش دراپ‌شیپر</a>}
-            {!capabilities?.includes('supplier') && <a className="central-button central-button--outline" href="/become-supplier#supplier-form">افزودن نقش تأمین‌کننده</a>}
-          </section>
-        )}
-        {canShop && (section ? (
-          <div tabIndex={-1} ref={accountContentRef} className={`account-section-content order-first min-w-0 lg:order-none ${central ? 'central-account-shopping' : ''}`}>
-            <Suspense fallback={<RouteLoading label="در حال باز کردن بخش حساب…" />}>
-              {section === 'orders' || section === 'returns'
-                ? <AccountOrders onBack={backToAccountMenu} accountSection={section} onAccountSectionChange={openSection} />
-                : section === 'wishlist' ? <AccountWishlist onBack={backToAccountMenu} embedded />
-                : <AccountTerms onBack={backToAccountMenu} embedded />}
-            </Suspense>
-          </div>
-        ) : (
-        <nav ref={accountMenuRef} aria-label="امکانات حساب" className={`divide-y divide-[var(--account-line)] overflow-hidden rounded-[var(--account-radius)] border border-[var(--account-line)] bg-white ${central ? 'central-account-shopping' : ''}`}>
-          <AccountRow title="سفارش‌های من" section="orders" icon={Package} onOpen={() => openSection('orders')}>
-            {orderCount === 0 ? 'وضعیت خریدهای این فروشگاه' : `${toPersianDigits(orderCount)} سفارش در این فروشگاه`}
-          </AccountRow>
-          <CustomerReturnsMenuRow returnsCount={returnsCount} unavailable={returnsUnavailable} onOpen={() => openSection('returns')} />
-          <AccountRow title="علاقه‌مندی‌ها" section="wishlist" icon={Heart} onOpen={() => openSection('wishlist')}>
-            {wishlistIds.length === 0 ? 'کالاهای ذخیره‌شده برای خرید بعدی' : `${toPersianDigits(wishlistIds.length)} کالای ذخیره‌شده`}
-          </AccountRow>
-          <AccountRow title="شرایط خرید و مرجوعی" section="terms" icon={ShieldCheck} onOpen={() => openSection('terms')}>
-            قوانین خرید و ضمانت کالا
-          </AccountRow>
-        </nav>
-        ))}
+        {fullName && !editingName && <button type="button" className="buyer-edit" onClick={() => {
+          setNameDraft(fullName);
+          setNameError('');
+          setNameSaved(false);
+          setEditingName(true);
+          openSection('details');
+        }}><Pencil size={15} /> ویرایش نام</button>}
       </div>
-    </CustomerAccountLayout>
+      <p className="mt-3 flex items-center gap-2 text-[13px] font-medium buyer-verified">
+        <ShieldCheck className="size-4" aria-hidden="true" /> شمارهٔ موبایل تأیید شده
+      </p>
+      {customerUser.nationalCode && <p className="mt-2 border-t border-slate-100 pt-2 text-xs text-slate-600">
+        کد ملی <bdi dir="ltr" className="ms-1 select-text font-bold">{toPersianDigits(customerUser.nationalCode)}</bdi>
+      </p>}
+      {(editingName || !fullName) ? (
+        <form onSubmit={saveName} className="mt-4 space-y-2 border-t border-[var(--account-line)] pt-4">
+          <label htmlFor="account-full-name" className="block text-sm font-bold">نام و نام خانوادگی</label>
+          <input id="account-full-name" name="fullName" autoComplete="name" value={nameDraft}
+            onChange={event => setNameDraft(event.target.value)} required disabled={savingName}
+            aria-invalid={nameError ? true : undefined} aria-describedby={nameError ? 'account-name-error' : undefined}
+            className="min-h-11 w-full rounded-xl border border-[var(--account-line)] px-3 text-base" />
+          {nameError && <p id="account-name-error" role="alert" className="text-sm text-rose-800">{nameError}</p>}
+          <div className="flex flex-wrap gap-2">
+            <button type="submit" disabled={savingName} className="min-h-11 rounded-xl bg-[var(--account-accent)] px-4 text-sm font-bold text-white disabled:opacity-60">
+              {savingName ? 'در حال ذخیره…' : 'ذخیرهٔ نام'}
+            </button>
+            {fullName && <button type="button" disabled={savingName} onClick={() => setEditingName(false)} className="min-h-11 px-3 text-sm">انصراف</button>}
+          </div>
+        </form>
+      ) : null}
+      {nameSaved && <p role="status" className="mt-2 text-sm text-[var(--account-muted)]">نام ذخیره شد.</p>}
+    </section>
+  );
+
+  const wallet = !central && <div className="buyer-card buyer-green buyer-wallet">
+      <span className="flex items-center gap-1.5 font-bold">
+        <Wallet className="size-4" aria-hidden="true" /> کیف پول و پاداش خرید
+        <HelpExplainer text="مبالغ کش‌بک و بازگشت وجه خریدهای قبلی شما به صورت خودکار در فاکتورهای بعدی اعمال می‌شود." />
+      </span>
+      <strong>{formatPrice(isMockMode() ? 340000 : 0)} تومان</strong>
+    </div>;
+
+  const roles = central && currentUser && isSessionReady && (!canShop || !capabilities?.includes('seller') || !capabilities?.includes('supplier')) && (
+    <section aria-label="افزودن نقش" className="buyer-card buyer-stack buyer-roles">
+      {!canShop && <button className="central-button" type="button" disabled={activatingCustomer} onClick={() => void activateCustomer()}>
+        {activatingCustomer ? 'در حال فعال‌سازی…' : 'فعال‌سازی خرید با همین حساب'}
+      </button>}
+      {activationError && <p role="alert">{activationError}</p>}
+      {!capabilities?.includes('seller') && <a className="central-button central-button--outline" href="/become-seller#start">افزودن نقش دراپ‌شیپر</a>}
+      {!capabilities?.includes('supplier') && <a className="central-button central-button--outline" href="/become-supplier#supplier-form">افزودن نقش تأمین‌کننده</a>}
+    </section>
+  );
+  const signOut = <button type="button" className="buyer-action buyer-danger" onClick={logout}><LogOut size={18} />خروج از حساب</button>;
+
+  return (
+    <CustomerWorkspace section={accountSection} storeTools={storeTools} central={central} fullName={fullName} canShop={canShop}
+      onNavigate={openSection} onStore={onBack} onHome={backToAccountMenu} logout={logout}>
+      {accountSection ? (
+        <div tabIndex={-1} ref={accountContentRef} className="account-section-content" data-section={accountSection}>
+          <Suspense fallback={<RouteLoading label="در حال باز کردن بخش حساب…" />}>
+            {accountSection === 'orders' || accountSection === 'returns' ? (
+              <AccountOrders onBack={backToAccountMenu} accountSection={accountSection} onAccountSectionChange={openSection} />
+            ) : accountSection === 'wishlist' ? <AccountWishlist onBack={backToAccountMenu} embedded />
+              : accountSection === 'terms' ? (
+                <div className="buyer-split buyer-terms">
+                  <AccountTerms onBack={backToAccountMenu} embedded />
+                  <aside className="buyer-stack">
+                    <section className="buyer-card">
+                      <h3>مهلت مرجوعی هر خرید</h3>
+                      <p>سفارش تحویل‌شده را باز کنید تا مهلت و امکان ثبت مرجوعی را ببینید.</p>
+                      <button type="button" className="buyer-action" onClick={() => openSection('orders')}>سفارش‌های من</button>
+                    </section>
+                    <button type="button" className="buyer-action" onClick={() => openSection('returns')}>پیگیری مرجوعی‌ها</button>
+                  </aside>
+                </div>
+              )
+              : accountSection === 'menu' ? identity
+              : <div className="buyer-split">
+                <div className="buyer-stack">
+                  {accountSection === 'details' ? identity : workspaceNavigation}
+                  {accountSection === 'details' ? wallet : roles}
+                </div>
+                <div className="buyer-stack">
+                  {accountSection === 'panels' ? identity : <div className="buyer-card">
+                    <h3>ورود به حساب</h3>
+                    <p>برای ورود دوباره، کد تأیید به شمارهٔ موبایل ثبت‌شده فرستاده می‌شود.</p>
+                  </div>}
+                  {signOut}
+                </div>
+              </div>}
+          </Suspense>
+        </div>
+      ) : (
+        <div className="buyer-home">
+          {canShop && <div className="buyer-stack buyer-overview">
+            <CustomerPurchases onOrders={() => openSection('orders')} />
+            {wallet}
+          </div>}
+          {identity}
+          {workspaceNavigation}
+          {canShop && <nav ref={accountMenuRef} aria-label="امکانات حساب" className="buyer-card buyer-quick">
+            <h3>دسترسی سریع</h3>
+            <AccountRow title="سفارش‌های من" section="orders" icon={Package} onOpen={() => openSection('orders')}>
+              {orderCount === 0 ? 'وضعیت خریدهای این فروشگاه' : `${toPersianDigits(orderCount)} سفارش در این فروشگاه`}
+            </AccountRow>
+            <CustomerReturnsMenuRow returnsCount={returnsCount} unavailable={returnsUnavailable} onOpen={() => openSection('returns')} />
+            <AccountRow title="علاقه‌مندی‌ها" section="wishlist" icon={Heart} onOpen={() => openSection('wishlist')}>
+              {wishlistIds.length === 0 ? 'کالاهای ذخیره‌شده برای خرید بعدی' : `${toPersianDigits(wishlistIds.length)} کالای ذخیره‌شده`}
+            </AccountRow>
+            <AccountRow title="شرایط خرید و مرجوعی" section="terms" icon={ShieldCheck} onOpen={() => openSection('terms')}>
+              قوانین خرید و ضمانت کالا
+            </AccountRow>
+          </nav>}
+          {roles}
+          {signOut}
+        </div>
+      )}
+    </CustomerWorkspace>
   );
 };

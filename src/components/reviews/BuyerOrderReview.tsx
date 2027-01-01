@@ -87,8 +87,8 @@ function WriteReviewDialog({ order, item, onClose, onSubmitted, onRefresh }: {
   return (
     <SupplierDialog titleId={heading} onDismiss={busy ? undefined : onClose}>
       <SupplierDialogHeading id={heading} title="ثبت نظر دربارهٔ خرید" detail={item.product.title} busy={busy} onClose={onClose} />
-      <form className="space-y-4 text-sm" onSubmit={submit}>
-        <p className="leading-6 text-slate-700">خرید از <strong className="[overflow-wrap:anywhere]">{order.storeName}</strong></p>
+      <form className="buyer-rating space-y-4 text-sm" onSubmit={submit}>
+        <p className="leading-6 text-slate-700">سفارش <bdi>{order.orderNumber}</bdi> · خرید از <strong className="[overflow-wrap:anywhere]">{order.storeName}</strong></p>
         <fieldset disabled={busy}>
           <legend className="font-bold">از این خرید چقدر راضی بودید؟</legend>
           <div className="mt-1 flex flex-wrap items-center gap-x-3">

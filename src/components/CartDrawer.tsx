@@ -184,6 +184,7 @@ export const CartDrawer: React.FC = () => {
     : null;
   const isDirectBuy = directBuy !== null && directLine !== null;
   const displayItems: CartItem[] = isDirectBuy && directLine ? [directLine] : cart;
+  const accountCheckout = activeView === 'customer_profile' || activeView === 'customer_orders' || activeView === 'customer_wishlist';
   const effectiveStep = isDirectBuy ? 'checkout' : checkoutStep;
   const isEmpty = displayItems.length === 0;
   // CHECKOUT-03: the direct-buy line uses the SAME canonical breakdown as
@@ -787,6 +788,7 @@ export const CartDrawer: React.FC = () => {
         inert={isAuthOpen || undefined}
         onKeyDown={handleDialogKeys}
         style={checkoutStyle}
+        data-account-checkout={accountCheckout ? effectiveStep : undefined}
         data-checkout-scope={centralCheckout ? 'central' : 'storefront'}
         data-storefront-theme={centralCheckout ? undefined : currentStore?.templateId || 'tpl-modern-1'}
         initial={reducedMotion ? false : centralCheckout ? { y: 8 } : { y: 24, opacity: 0 }}
@@ -880,6 +882,18 @@ export const CartDrawer: React.FC = () => {
                   />
                 </fieldset>
               </form>
+              {accountCheckout && !isDirectBuy && (
+                <section className="buyer-card buyer-review" aria-label="بررسی نهایی خرید">
+                  <h3>بررسی نهایی خرید</h3>
+                  <ul>{displayItems.map((item, index) => (
+                    <li key={index}>
+                      <span>{item.product.title}{item.selectedColor && ' · ' + item.selectedColor}</span>
+                      <strong>{toPersianDigits(item.quantity)} عدد</strong>
+                    </li>
+                  ))}</ul>
+                  {customerInfo.address && <p>نشانی تحویل · {[customerInfo.province, customerInfo.city, customerInfo.address].filter(Boolean).join('، ')}</p>}
+                </section>
+              )}
               <CheckoutSummaryColumn shippingSlot={shippingSlot}>
                 {couponStoreSlug && <form className="space-y-1.5" onSubmit={event => { event.preventDefault(); void coupon.apply(); }}>
                   <label htmlFor="checkout-discount-code" className="block text-xs font-bold">کد تخفیف</label>

@@ -6,7 +6,7 @@ import { useToast } from '../../context/ToastContext';
 import { Order } from '../../types';
 import { orderApi, CustomerReturnDto, ReturnDestinationInfo } from '../../services/orderApi';
 import { Package, Truck, CheckCircle2, Clock, Copy, Printer, AlertCircle, RotateCcw } from 'lucide-react';
-import { CustomerAccountLayout } from './CustomerProfileView';
+import { ItemPreview, OrderFacts, OrderProgress } from '../customer/OrderSummary';
 import { SupplierDialog, SupplierDialogHeading } from '../supplier/SupplierDialog';
 import { useCursorList } from '../common/useCursorList';
 import { BuyerOrderReview, canReviewOrder, useBuyerReviews } from '../reviews/BuyerOrderReview';
@@ -52,10 +52,10 @@ export const CustomerOrdersView: React.FC<{
   accountSection?: 'orders' | 'returns';
   onAccountSectionChange?: (section: 'orders' | 'returns') => void;
 }> = ({ onBack, accountSection, onAccountSectionChange }) => {
-  const { currentStore, routeStoreSlug, openCatalogCategory, setTrackingOrder, setIsTrackingModalOpen, formatPrice, toPersianDigits, confirmOrderDelivery, disputeOrderDelivery, busyOrderId } = useStore();
+  const { currentStore, openCatalogCategory, setTrackingOrder, setIsTrackingModalOpen, formatPrice, toPersianDigits, confirmOrderDelivery, disputeOrderDelivery, busyOrderId } = useStore();
   const { success, error: toastError } = useToast();
   const { orders, fetchMyOrdersPage, cancelCustomerOrder, checkCustomerOrder } = useOrders();
-  const central = !routeStoreSlug && currentStore?.ownerType !== 'dropshipper';
+  const [details, setDetails] = useState<string | null>(null);
   const [standaloneReturns, setShowReturns] = useState(() => typeof window !== 'undefined' && window.location.hash === '#returns');
   const showReturns = accountSection ? accountSection === 'returns' : standaloneReturns;
   const storeId = currentStore?.id;
@@ -78,6 +78,7 @@ export const CustomerOrdersView: React.FC<{
     updateItems: updateReturnItems } = useCursorList(fetchReturnsPage, 'دریافت مرجوعی‌ها انجام نشد.');
   const returnModalRef = useRef<HTMLDialogElement>(null);
   const showSection = (returns: boolean) => {
+    setDetails(null);
     if (onAccountSectionChange) {
       onAccountSectionChange(returns ? 'returns' : 'orders');
       return;
@@ -342,14 +343,14 @@ export const CustomerOrdersView: React.FC<{
   };
 
   return (
-    <CustomerAccountLayout title={accountSection ? 'سفارش‌ها و مرجوعی‌ها' : 'سفارش‌های من'} onBack={onBack}
-      central={central} embedded={!!accountSection} backLabel="بازگشت به منوی حساب">
+    <div className="buyer-orders">
+      {!accountSection && <button type="button" onClick={onBack}>بازگشت به منوی حساب</button>}
       <style>{`@media print {
         body:has([data-customer-order-print]) *:not(:has([data-customer-order-print])):not([data-customer-order-print], [data-customer-order-print] *) { display: none !important; }
         body:has([data-customer-order-print]), body *:has([data-customer-order-print]) { display: block !important; min-height: 0 !important; }
         [data-customer-order-print] { border: 0 !important; box-shadow: none !important; }
       }`}</style>
-      <nav aria-label="سفارش و مرجوعی" className="mb-4 flex gap-2 rounded-xl border border-[var(--account-line)] bg-[var(--account-soft)] p-1.5 sm:mb-6 sm:w-fit">
+      <nav aria-label="سفارش و مرجوعی" className="buyer-tabs">
         {[{ returns: false, label: 'سفارش‌ها', icon: Package }, { returns: true, label: 'مرجوعی‌های من', icon: RotateCcw }].map(({ returns, label, icon: Icon }) => (
           <button key={label} type="button" aria-pressed={returns === showReturns} onClick={() => showSection(returns)}
             className={`flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg px-3 text-sm font-bold sm:flex-none sm:px-5 ${returns === showReturns ? 'bg-white text-[var(--account-accent)] shadow-xs' : 'text-slate-700 hover:bg-white/70'}`}>
@@ -359,8 +360,9 @@ export const CustomerOrdersView: React.FC<{
       </nav>
 
       {showReturns ? (
-        <section id="returns" aria-labelledby="customer-returns-heading" className="space-y-3">
-          <h2 id="customer-returns-heading" className="text-base font-extrabold sm:text-xl">مرجوعی‌های من</h2>
+      <>
+      <section id="returns" aria-labelledby="customer-returns-heading" className="buyer-stack">
+        <h2 id="customer-returns-heading" className="sr-only">مرجوعی‌های من</h2>
           {returnsError && (
             <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
               دریافت وضعیت مرجوعی انجام نشد.
@@ -368,15 +370,16 @@ export const CustomerOrdersView: React.FC<{
             </div>
           )}
           {storeReturns.length === 0 && !returnsLoading && !returnsError && (
-            <div className="rounded-[var(--account-radius)] border border-[var(--account-line)] bg-white p-5 sm:p-7">
+          <div className="buyer-card buyer-empty">
+            <img src="/assets/seller-journey-d30140e887fc11c5.webp" alt="" />
               <p className="font-bold">درخواستی برای مرجوعی ثبت نکرده‌اید.</p>
               <p className="mt-1 text-sm leading-7 text-slate-600">برای کالای قابل مرجوعی، سفارش تحویل‌شده را باز کنید.</p>
-              <button type="button" onClick={() => { setFilter('delivered'); showSection(false); }} className="mt-2 min-h-11 text-sm font-bold text-[var(--account-accent)] hover:underline">مشاهدهٔ سفارش‌های تحویل‌شده</button>
+              <button type="button" onClick={() => { setFilter('delivered'); showSection(false); }} className="buyer-action primary">مشاهدهٔ سفارش‌های تحویل‌شده</button>
             </div>
           )}
-          {storeReturns.length > 0 && <ul className="divide-y divide-slate-100 overflow-hidden rounded-[var(--account-radius)] border border-[var(--account-line)] bg-white">
+        {storeReturns.length > 0 && <ul className="buyer-stack">
             {storeReturns.map((record) => (
-              <li key={record.id} className="space-y-2 p-4 sm:p-5">
+            <li key={record.id} className="buyer-card buyer-return space-y-3">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="min-w-0">
                     <p className="break-words text-sm font-bold">{record.reason || 'درخواست مرجوعی'}</p>
@@ -384,10 +387,15 @@ export const CustomerOrdersView: React.FC<{
                   </div>
                   <span className="rounded-full bg-[var(--account-soft)] px-3 py-1 text-xs font-bold text-[var(--account-accent)]">{returnStatuses[record.status] ?? 'در حال پیگیری'}</span>
                 </div>
+              {record.items?.map(line => {
+                const item = knownOrders.get(record.orderId)?.items.find(item => item.orderItemId === line.orderItemId);
+                return item && knownOrders.get(record.orderId)?.storeId === storeId
+                  ? <ItemPreview key={line.id} item={{ ...item, quantity: line.qty }} /> : null;
+              })}
                 {record.destinationName && <p className="text-xs leading-6 text-slate-600">مقصد مرجوعی {record.destinationName}{record.destinationCity && <>، {record.destinationCity}</>}</p>}
                 {record.status === 'approved' && <ReturnShippingAddress record={record} />}
                 {record.trackingNumber && <p className="text-xs leading-6 text-slate-600">کد رهگیری <bdi className="break-all font-semibold">{record.trackingNumber}</bdi></p>}
-                {(record.status === 'approved' || record.status === 'requested') && <div className="flex flex-wrap gap-2">
+                {(record.status === 'approved' || record.status === 'requested') && <div className="buyer-stack">
                   {record.status === 'approved' && <button type="button" onClick={() => openReturnAction(record, 'ship')}
                     className="min-h-11 rounded-lg bg-[var(--account-accent)] px-3 text-xs font-bold text-white">ثبت ارسال مرجوعی</button>}
                   <button type="button" onClick={() => openReturnAction(record, 'cancel')}
@@ -406,6 +414,7 @@ export const CustomerOrdersView: React.FC<{
               title={returnAction.action === 'ship' ? 'ثبت ارسال مرجوعی' : 'لغو درخواست مرجوعی'}
               onClose={() => setReturnAction(undefined)} />
             <form className="space-y-3" onSubmit={event => { event.preventDefault(); void submitReturnAction(); }}>
+              <p className="buyer-notice">سفارش <bdi>{returnAction.record.orderNumber || returnAction.record.orderId}</bdi> · {returnAction.record.reason}</p>
               {returnAction.action === 'ship' ? <>
                 <p className="text-sm leading-6 text-slate-700">پس از تحویل بسته به متصدی ارسال، این مرحله را ثبت کنید. انبار مرسولهٔ پس‌کرایه را نمی‌پذیرد.</p>
                 <ReturnShippingAddress record={returnAction.record} />
@@ -422,13 +431,19 @@ export const CustomerOrdersView: React.FC<{
               </> : <p className="text-sm leading-6 text-slate-700">با تأیید شما، رسیدگی به این درخواست متوقف می‌شود.</p>}
               {returnActionError && <p role="alert" className="text-sm font-bold text-rose-800">{returnActionError}</p>}
               <button type="submit" disabled={returnActionBusy || (returnAction.action === 'ship' && !returnPostagePaid)}
-                className="min-h-11 w-full rounded-lg bg-[var(--account-accent)] px-3 text-sm font-bold text-white disabled:opacity-50">
+                className={`buyer-action ${returnAction.action === 'ship' ? 'primary' : 'destructive'}`}>
                 {returnActionBusy ? 'در حال ثبت…' : returnAction.action === 'ship' ? 'تأیید ارسال' : 'تأیید لغو درخواست'}
               </button>
             </form>
           </SupplierDialog>}
           {returnsLoading && !returnsError && <p role="status" className="text-sm text-slate-600">در حال دریافت مرجوعی‌ها…</p>}
-        </section>
+      </section>
+      <aside className="buyer-card buyer-guide">
+        <h3>راهنمای مرجوعی</h3>
+        <p>مهلت مرجوعی را در جزئیات سفارش ببینید. قبل از فرستادن بسته منتظر تأیید درخواست بمانید.</p>
+        <button className="buyer-action" type="button" onClick={() => { setFilter('delivered'); showSection(false); }}>سفارش‌های تحویل‌شده</button>
+      </aside>
+      </>
       ) : (
       <>
         {orderForReview && !filtered.some(order => order.id === orderForReview.id) && <div className="mb-4">{cancellationStatus}</div>}
@@ -440,21 +455,28 @@ export const CustomerOrdersView: React.FC<{
           </div>
         )}
         {(storeOrders.length > 0 || filter !== 'all') && (
-          <div aria-label="فیلتر وضعیت سفارش" className="mb-4 flex flex-wrap items-center gap-2">
+          <div aria-label="فیلتر وضعیت سفارش" className="buyer-card buyer-filter">
+            {currentStore?.ownerType === 'central' && <button type="button" className="central-track-mobile" onClick={() => setIsTrackingModalOpen(true)}>
+              <Truck size={18} aria-hidden /> پیگیری سفارش
+            </button>}
+            <h3>وضعیت سفارش</h3>
+            <select aria-label="وضعیت سفارش" value={filter} onChange={event => setFilter(event.target.value as CustomerOrderFilter)}>
+              {orderFilters.map(entry => <option key={entry.id} value={entry.id}>{entry.id === 'all' ? 'همه وضعیت‌ها' : entry.label}</option>)}
+            </select>
             {orderFilters.map((entry) => (
               <button key={entry.id} type="button" aria-pressed={filter === entry.id} onClick={() => setFilter(entry.id)}
-                className={`min-h-11 rounded-full border px-3.5 text-xs font-bold sm:px-4 sm:text-sm ${filter === entry.id ? 'border-[var(--account-accent)] bg-[var(--account-accent)] text-white' : 'border-slate-200 bg-white text-slate-700 hover:bg-[var(--account-soft)]'}`}>
+                className="buyer-filter-row">
                 {entry.label}
               </button>
             ))}
           </div>
         )}
-        <div className={`grid gap-3 ${central ? 'lg:grid-cols-2 lg:gap-4' : ''}`}>
+        <div className="buyer-stack buyer-results">
         {ordersLoading ? (
           <p role="status" className="col-span-full rounded-[var(--account-radius)] border border-[var(--account-line)] bg-white p-5 text-sm text-slate-700">در حال دریافت سفارش‌ها…</p>
         ) : ordersError && filtered.length === 0 ? null : filtered.length === 0 ? (
-          <div className="col-span-full rounded-[var(--account-radius)] border border-[var(--account-line)] bg-white p-6 text-center sm:p-9">
-            <Package className="mx-auto mb-3 size-8 text-[var(--account-accent)]" aria-hidden="true" />
+            <div className="buyer-card buyer-empty">
+              <img src="/assets/seller-journey-1712ec44ac5f12cd.webp" alt="" />
             <h2 className="font-extrabold">{filter === 'all' ? 'هنوز سفارشی در این فروشگاه ندارید' : 'سفارشی در این وضعیت یافت نشد'}</h2>
             {filter === 'all' && openCatalogCategory ? (
               <button type="button" onClick={() => openCatalogCategory('all')} className="mt-3 inline-flex min-h-11 items-center rounded-xl bg-[var(--account-accent)] px-4 text-sm font-bold text-white">مشاهده محصولات</button>
@@ -464,22 +486,20 @@ export const CustomerOrdersView: React.FC<{
           </div>
         ) : (
           filtered.map((ord) => (
-            <article key={ord.id} className="min-w-0 space-y-3 rounded-[var(--account-radius)] border border-[var(--account-line)] bg-white p-4 text-sm sm:p-5">
+            <article key={ord.id} data-expanded={details === ord.id} className="buyer-card buyer-order space-y-3" data-stage={customerOrderStage(ord)}>
               <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[var(--account-line)] pb-3">
                 <div>
                   <h2 className="font-extrabold text-slate-900">سفارش <bdi className="select-text">{ord.orderNumber}</bdi></h2>
                   <time className="mt-1 block text-xs text-[var(--account-muted)]" dateTime={ord.createdAt}>{accountDate(ord.createdAt)}</time>
                 </div>
                 {getBadge(customerOrderStage(ord))}
+                {details === ord.id && <button type="button" className="buyer-dismiss" onClick={() => setDetails(null)}>بازگشت به فهرست</button>}
               </div>
 
-              <div className="space-y-2 rounded-xl bg-[var(--account-bg)] p-3 text-sm">
+              <div className="buyer-lines">
                 {ord.items.map((item, idx) => (
                   <div key={item.orderItemId ?? idx} className="min-w-0">
-                    <div className="flex justify-between items-center">
-                      <span className="text-slate-700 min-w-0 break-words">{item.product.title}</span>
-                      <span className="text-slate-500 font-bold shrink-0 mr-2">{toPersianDigits(item.quantity)} عدد</span>
-                    </div>
+                    <ItemPreview item={item} />
                     {canReviewOrder(ord, storeId) && !buyerReviews.loading && (buyerReviews.canSubmit(item) || buyerReviews.reviews.has(item.product.id)) && (
                       <BuyerOrderReview order={ord} item={item} review={buyerReviews.reviews.get(item.product.id)}
                         onRefresh={buyerReviews.reload} onSubmitted={review => {
@@ -491,11 +511,16 @@ export const CustomerOrdersView: React.FC<{
                 ))}
               </div>
 
+              <div className="buyer-detail">
+                <OrderProgress order={ord} />
+                <OrderFacts order={ord} />
+              </div>
+              {customerOrderStage(ord) === 'payment_failed' && <p className="buyer-notice">پرداخت این سفارش ناموفق بوده است. پیش از اقدام دوباره، وضعیت سفارش را بررسی کنید.</p>}
               {ord.status === 'delivered_confirmed' && returnDaysLeft(ord) !== null && (returnDaysLeft(ord) as number) >= 0 && (
                 <p className="text-[10px] text-slate-500">مهلت تست: {toPersianDigits(returnDaysLeft(ord) as number)} روز باقی مانده است؛ تا پایان آن امکان درخواست مرجوعی فعال است.</p>
               )}
 
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-sm tabular-nums">
+              <div className="buyer-total flex flex-wrap items-center justify-between gap-2 pt-1 text-sm tabular-nums">
                 <div>
                   <span className="block text-xs text-[var(--account-muted)]">مبلغ فاکتور:</span>
                   <strong className="text-base font-extrabold text-[var(--account-ink)]">{formatPrice(ord.payableAmount)} تومان</strong>
@@ -515,7 +540,7 @@ export const CustomerOrdersView: React.FC<{
                 className="min-h-11 rounded-xl bg-emerald-700 px-4 text-sm font-bold text-white hover:bg-emerald-800 disabled:opacity-70" />}
               {/* Requirement 4: Delivery Confirmation & Dispute Triggers */}
               {(ord.status === 'shipped' || ord.status === 'delivered_unconfirmed' || ord.status === 'delivered') && (
-                <div className="p-2.5 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
+                <div className="buyer-confirm space-y-2">
                   <div className="flex items-center justify-between text-[10px]">
                     <span className="font-bold text-slate-800">آیا این بسته به دست شما رسیده است؟</span>
                     <span className="text-slate-400 font-mono">کد: {ord.trackingCode}</span>
@@ -585,12 +610,20 @@ export const CustomerOrdersView: React.FC<{
                 </div>
               )}
 
-              <div className="grid grid-cols-2 gap-2 border-t border-[var(--account-line)] pt-3 sm:flex sm:flex-wrap">
+              <div className="buyer-actions">
                 <button
                   onClick={() => { setTrackingOrder(ord); setIsTrackingModalOpen(true); }}
                   className="min-h-11 px-3 bg-[var(--account-soft)] hover:brightness-95 text-[var(--account-accent)] font-bold text-[11px] rounded-xl flex items-center justify-center gap-1"
                 >
                   <Truck className="w-3.5 h-3.5"  strokeWidth={1.5}/><span>رهگیری</span>
+                </button>
+                <button type="button" aria-expanded={details === ord.id} className="buyer-action"
+                  onClick={event => {
+                    const article = event.currentTarget.closest('article');
+                    setDetails(previous => previous === ord.id ? null : ord.id);
+                    requestAnimationFrame(() => article?.scrollIntoView({ block: 'start' }));
+                  }}>
+                  {details === ord.id ? 'بستن جزئیات' : 'جزئیات سفارش'}
                 </button>
                 <button
                   type="button"
@@ -638,11 +671,18 @@ export const CustomerOrdersView: React.FC<{
         )}
       </div>
       {storeOrders.length > 0 && ordersLoadError}
-      {loadMoreOrders && !ordersError && (
+      {loadMoreOrders && !ordersError && !filtered.some(order => order.id === details) && (
         <button type="button" onClick={loadMoreOrders} disabled={ordersPending}
           className="mt-4 min-h-11 rounded-lg border border-[var(--account-line)] bg-white px-4 text-sm font-bold text-[var(--account-accent)] hover:bg-[var(--account-soft)] disabled:opacity-50">
           {ordersPending ? 'در حال دریافت سفارش‌های قدیمی‌تر…' : 'نمایش سفارش‌های قدیمی‌تر'}
         </button>
+      )}
+      {!storeOrders.length && filter === 'all' && !ordersLoading && !ordersError && (
+        <aside className="buyer-card buyer-guide">
+          <h3>پیگیری مرسوله</h3>
+          <p>اگر کد رهگیری یا شماره سفارش دارید، وضعیت آن را بررسی کنید.</p>
+          <button type="button" className="buyer-action" onClick={() => { setTrackingOrder(null); setIsTrackingModalOpen(true); }}>پیگیری سفارش</button>
+        </aside>
       )}
       </>
       )}
@@ -653,67 +693,74 @@ export const CustomerOrdersView: React.FC<{
           <div className="space-y-4">
             <h3 id="customer-return-title" className="font-extrabold text-slate-900">ثبت مرجوعی برای سفارش <bdi>{returnModalOrder.orderNumber}</bdi></h3>
             <p className="text-slate-600">کالاهای مرجوعی و تعداد هر کدام را انتخاب کنید.</p>
-            <div className="space-y-2">
-              {returnModalOrder.items.filter((it) => it.orderItemId).map((it) => {
-                const id = it.orderItemId as string;
-                return (
-                  <div key={id} className="flex flex-wrap items-center gap-2 rounded-xl bg-slate-50 p-2">
-                    <input
-                      type="checkbox"
-                      id={`return-line-${id}`}
-                      checked={!!returnSelected[id]}
-                      className="size-5 accent-[var(--account-accent)]"
-                      disabled={returnBusy}
-                      onChange={(e) => setReturnSelected((prev) => ({ ...prev, [id]: e.target.checked }))}
-                    />
-                    <label htmlFor={`return-line-${id}`} className="flex min-h-11 min-w-32 flex-1 cursor-pointer items-center text-slate-700">{it.product.title}</label>
-                    <input
-                      type="number"
-                      min={1}
-                      max={it.quantity}
-                      value={returnQty[id] || 1}
-                      onChange={(e) => setReturnQty((prev) => ({ ...prev, [id]: Math.min(it.quantity, Math.max(1, parseInt(e.target.value, 10) || 1)) }))}
-                      aria-label={`تعداد ${it.product.title}`}
-                      disabled={returnBusy || !returnSelected[id]}
-                      className="min-h-11 w-16 rounded-lg border border-slate-300 p-1 text-center disabled:opacity-50"
-                    />
-                    <span className="text-slate-400">از {toPersianDigits(it.quantity)} عدد</span>
-                  </div>
-                );
-              })}
-            </div>
-            <label className="block font-bold" htmlFor="customer-return-reason">دلیل مرجوعی</label>
-            <textarea id="customer-return-reason" rows={3} disabled={returnBusy}
-              className="w-full rounded-xl border border-slate-300 p-3 text-base"
-              placeholder="در چند جمله دلیل مرجوعی را توضیح دهید"
-              value={returnReason}
-              onChange={(e) => setReturnReason(e.target.value)}
-            />
-            {returnDestination && (
-              <div className="bg-slate-50 rounded-xl p-2 space-y-0.5">
-                <p className="text-slate-700 font-bold">
-                  مقصد مرجوعی: {returnDestination.type === 'supplier' ? 'انبار تأمین‌کننده' : 'انبار مرکزی'}
-                  {returnDestination.name ? ` — ${returnDestination.name}` : ''}
-                  {returnDestination.city ? ` (${returnDestination.city})` : ''}
-                </p>
-                {returnDestination.address && (
-                  <p className="text-[11px] text-slate-500">{returnDestination.address}</p>
-                )}
-              </div>
-            )}
-            <label className="flex min-h-11 items-center gap-2 text-slate-700">
-              <input type="checkbox" className="size-5 accent-[var(--account-accent)]" disabled={returnBusy} checked={returnPrepaid} onChange={(e) => setReturnPrepaid(e.target.checked)} />
-              <span>هزینه ارسال مرجوعی را پیش‌پرداخت می‌کنم</span>
-            </label>
-            <div aria-live="polite" className="text-xs text-slate-700">
-              {quoteState === 'loading' && <p>در حال محاسبهٔ هزینهٔ ارسال مرجوعی…</p>}
-              {quoteState === 'error' && (
-                <div className="flex flex-wrap items-center gap-x-3 text-amber-900">
-                  <p>برآورد هزینهٔ ارسال دریافت نشد.</p>
-                  <button type="button" disabled={returnBusy} onClick={() => setQuoteRetry(value => value + 1)} className="min-h-11 font-bold underline">تلاش دوباره</button>
+            <div className="buyer-return-layout">
+              <div className="buyer-card buyer-stack">
+                <div className="space-y-2">
+                  {returnModalOrder.items.filter((it) => it.orderItemId).map((it) => {
+                    const id = it.orderItemId as string;
+                    return (
+                      <div key={id} className="buyer-return-line flex flex-wrap items-center gap-2 rounded-xl bg-slate-50 p-2">
+                        <input
+                          type="checkbox"
+                          id={`return-line-${id}`}
+                          checked={!!returnSelected[id]}
+                          className="size-5 accent-[var(--account-accent)]"
+                          disabled={returnBusy}
+                          onChange={(e) => setReturnSelected((prev) => ({ ...prev, [id]: e.target.checked }))}
+                        />
+                        <label htmlFor={`return-line-${id}`} className="flex min-h-11 min-w-32 flex-1 cursor-pointer items-center text-slate-700">{it.product.title}</label>
+                        <input
+                          type="number"
+                          min={1}
+                          max={it.quantity}
+                          value={returnQty[id] || 1}
+                          onChange={(e) => setReturnQty((prev) => ({ ...prev, [id]: Math.min(it.quantity, Math.max(1, parseInt(e.target.value, 10) || 1)) }))}
+                          aria-label={`تعداد ${it.product.title}`}
+                          disabled={returnBusy || !returnSelected[id]}
+                          className="min-h-11 w-16 rounded-lg border border-slate-300 p-1 text-center disabled:opacity-50"
+                        />
+                        <span className="text-slate-400">از {toPersianDigits(it.quantity)} عدد</span>
+                      </div>
+                    );
+                  })}
                 </div>
-              )}
-              {quoteState === 'ready' && returnShippingCost !== null && <p>برآورد هزینهٔ ارسال مرجوعی {formatPrice(returnShippingCost)} تومان</p>}
+                <label className="block font-bold" htmlFor="customer-return-reason">دلیل مرجوعی</label>
+                <textarea id="customer-return-reason" rows={3} disabled={returnBusy}
+                  className="w-full rounded-xl border border-slate-300 p-3 text-base"
+                  placeholder="در چند جمله دلیل مرجوعی را توضیح دهید"
+                  value={returnReason}
+                  onChange={(e) => setReturnReason(e.target.value)}
+                />
+              </div>
+              <div className="buyer-card buyer-stack">
+                <h3>مقصد و هزینه مرجوعی</h3>
+                {returnDestination && (
+                  <div className="bg-slate-50 rounded-xl p-2 space-y-0.5">
+                    <p className="text-slate-700 font-bold">
+                      مقصد مرجوعی: {returnDestination.type === 'supplier' ? 'انبار تأمین‌کننده' : 'انبار مرکزی'}
+                      {returnDestination.name ? ` — ${returnDestination.name}` : ''}
+                      {returnDestination.city ? ` (${returnDestination.city})` : ''}
+                    </p>
+                    {returnDestination.address && (
+                      <p className="text-[11px] text-slate-500">{returnDestination.address}</p>
+                    )}
+                  </div>
+                )}
+                <label className="flex min-h-11 items-center gap-2 text-slate-700">
+                  <input type="checkbox" className="size-5 accent-[var(--account-accent)]" disabled={returnBusy} checked={returnPrepaid} onChange={(e) => setReturnPrepaid(e.target.checked)} />
+                  <span>هزینه ارسال مرجوعی را پیش‌پرداخت می‌کنم</span>
+                </label>
+                <div aria-live="polite" className="text-xs text-slate-700">
+                  {quoteState === 'loading' && <p>در حال محاسبهٔ هزینهٔ ارسال مرجوعی…</p>}
+                  {quoteState === 'error' && (
+                    <div className="flex flex-wrap items-center gap-x-3 text-amber-900">
+                      <p>برآورد هزینهٔ ارسال دریافت نشد.</p>
+                      <button type="button" disabled={returnBusy} onClick={() => setQuoteRetry(value => value + 1)} className="min-h-11 font-bold underline">تلاش دوباره</button>
+                    </div>
+                  )}
+                  {quoteState === 'ready' && returnShippingCost !== null && <p>برآورد هزینهٔ ارسال مرجوعی {formatPrice(returnShippingCost)} تومان</p>}
+                </div>
+              </div>
             </div>
             <div className="flex gap-2">
               <button
@@ -734,6 +781,6 @@ export const CustomerOrdersView: React.FC<{
           </div>
         </dialog>
       )}
-    </CustomerAccountLayout>
+    </div>
   );
 };

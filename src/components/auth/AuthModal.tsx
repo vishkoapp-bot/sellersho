@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useId, useRef } from 'react';
+import { PlatformLogo } from '../common/PlatformLogo';
 import { createPortal } from 'react-dom';
 import { useToast } from '../../context/ToastContext';
 import { isValidIranianMobile, normalizeIranianMobile } from '../../utils/validators';
@@ -182,7 +183,7 @@ export const AuthModal: React.FC<Props> = ({
 
   return createPortal(
     <div 
-      className={`fixed inset-0 z-[9999] flex items-center justify-center overflow-y-auto p-3 select-none ${central
+      className={`${standalone ? 'buyer-login' : ''} fixed inset-0 z-[9999] flex items-center justify-center overflow-y-auto p-3 select-none ${central
         ? `central-portal central-auth-overlay${standalone ? ' central-auth-overlay--standalone' : ''}`
         : 'bg-slate-950/70 backdrop-blur-md'}`}
       onClick={(e) => {
@@ -191,6 +192,9 @@ export const AuthModal: React.FC<Props> = ({
         }
       }}
     >
+      {standalone && <header>
+        <strong>{central && <PlatformLogo />}{central ? 'سلرشو' : 'حساب کاربری'}</strong>
+      </header>}
       <motion.div
         initial={central ? false : { opacity: 0, scale: 0.95, y: 10 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
@@ -220,11 +224,12 @@ export const AuthModal: React.FC<Props> = ({
               {step === 'phone' ? <Phone className="w-4 h-4"  strokeWidth={1.5}/> : <KeyRound className="w-4 h-4"  strokeWidth={1.5}/>}
             </div>
             <div>
-              <h3 id={titleId} className="auth-dialog-heading text-xs font-bold text-slate-900">{roleTitle}</h3>
+              <h3 id={titleId} className="auth-dialog-heading text-xs font-bold text-slate-900">{standalone && step !== 'phone' ? 'تأیید شماره موبایل' : roleTitle}</h3>
               <span className="auth-dialog-caption text-xs text-slate-600 block">{step === 'phone' ? 'ورود با کد پیامکی' : <>تأیید شمارهٔ <bdi dir="ltr">{toPersianDigits(normalizeIranianMobile(mobile))}</bdi></>}</span>
             </div>
           </div>
           <button onClick={onClose} aria-label="بستن" className="w-11 h-11 shrink-0 rounded-lg text-slate-400 hover:bg-slate-100 flex items-center justify-center">
+            {standalone && <span>بازگشت به فروشگاه</span>}
             <X className="w-4 h-4"  strokeWidth={1.5}/>
           </button>
         </div>
@@ -300,6 +305,11 @@ export const AuthModal: React.FC<Props> = ({
           </form>
         )}
       </motion.div>
+      {standalone && <aside>
+        <img src={step === 'phone' ? '/assets/seller-journey-d30140e887fc11c5.webp' : '/assets/seller-journey-1712ec44ac5f12cd.webp'} alt="" />
+        <h2>{step === 'phone' ? 'خریدهای شما در یک جا' : 'ورود بدون رمز عبور'}</h2>
+        <p>{step === 'phone' ? 'با ورود به حساب، سفارش‌ها، مرجوعی‌ها و علاقه‌مندی‌هایتان را ببینید.' : 'کد تأیید را فقط در همین صفحه وارد کنید و در اختیار دیگران نگذارید.'}</p>
+      </aside>}
     </div>,
     document.body,
   );

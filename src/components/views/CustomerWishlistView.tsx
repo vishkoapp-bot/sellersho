@@ -7,11 +7,10 @@ import { ApiError } from '../../services/apiClient';
 import type { Product } from '../../types';
 import { cardPriceOf, cardPriceVariantOf } from '../../utils/cardPrice';
 import { resolvePurchase, cartQuantityAllowed, requiresProductVariant, type PurchaseResolution } from '../../utils/productPurchase';
-import { ArrowLeft, Heart, ShoppingCart, Trash2, PackageOpen } from 'lucide-react';
+import { ArrowLeft, Heart, ShoppingCart, PackageOpen } from 'lucide-react';
 import { buildProductUrl } from '../../utils/routing';
 import { followStoreLink } from '../../utils/followStoreLink';
 import { FallbackImage } from '../common/FallbackImage';
-import { CustomerAccountLayout } from './CustomerProfileView';
 
 export const resolveWishlistQuickAdd = (product: Product): PurchaseResolution | undefined => {
   if (requiresProductVariant(product)) return undefined;
@@ -110,14 +109,13 @@ export const CustomerWishlistView: React.FC<{ onBack: () => void; embedded?: boo
   };
 
   return (
-    <CustomerAccountLayout title="علاقه‌مندی‌ها" onBack={onBack} central={!scopedStoreSlug} embedded={embedded} backLabel="بازگشت به منوی حساب"
-      extra={entryIds.length > 0 && <span className="rounded-full bg-[var(--account-soft)] px-3 py-1.5 text-sm font-bold text-[var(--account-accent)]">{toPersianDigits(entryIds.length)} کالای ذخیره‌شده</span>}>
+    <div className="buyer-split buyer-wishlist">
       <div className="space-y-4">
+        {!embedded && <button type="button" onClick={onBack}>بازگشت به منوی حساب</button>}
+        {entryIds.length > 0 && <p>{toPersianDigits(entryIds.length)} کالای ذخیره‌شده</p>}
         {entryIds.length === 0 ? (
-          <div className="rounded-[var(--account-radius)] border border-[var(--account-line)] bg-white px-6 py-10 text-center sm:py-14">
-            <div className="mx-auto mb-4 grid size-14 place-items-center rounded-2xl bg-[var(--account-soft)] text-[var(--account-accent)]">
-              <Heart className="size-7" aria-hidden="true" />
-            </div>
+          <div className="buyer-card buyer-empty">
+            <img src="/assets/seller-journey-1712ec44ac5f12cd.webp" alt="" />
             <h2 className="text-base font-extrabold">هنوز کالایی ذخیره نکرده‌اید</h2>
             <p className="mt-1 text-sm leading-7 text-[var(--account-muted)]">برای ذخیرهٔ کالا، روی علامت قلب آن بزنید.</p>
             <button type="button" onClick={() => openCatalogCategory('all')}
@@ -135,7 +133,7 @@ export const CustomerWishlistView: React.FC<{ onBack: () => void; embedded?: boo
               </div>
             )}
             {savedProducts.length > 0 && (
-              <ul className={`grid grid-cols-2 gap-2.5 sm:gap-4 ${scopedStoreSlug ? 'md:grid-cols-3 lg:grid-cols-4' : 'md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5'}`}>
+              <ul className="buyer-favorites">
                 {savedProducts.map((product) => {
                   const purchase = resolveWishlistQuickAdd(product);
                   const needsModel = requiresProductVariant(product);
@@ -168,7 +166,7 @@ export const CustomerWishlistView: React.FC<{ onBack: () => void; embedded?: boo
                             addToCart(purchase.product, purchase.minQty, undefined, purchase.variant?.id);
                             success('کالا به سبد خرید اضافه شد.');
                           }} className="flex min-h-11 flex-1 items-center justify-center gap-1 rounded-lg bg-[var(--account-soft)] px-1.5 text-xs font-bold text-[var(--account-accent)] hover:brightness-95">
-                            <ShoppingCart className="size-3.5 shrink-0" aria-hidden="true" /> افزودن
+                            <ShoppingCart className="size-3.5 shrink-0" aria-hidden="true" /> افزودن به سبد
                           </button>
                         )}
                         {canChooseModel && <a href={productUrl} onClick={openProduct} aria-label={`انتخاب مدل ${product.title}`}
@@ -177,7 +175,7 @@ export const CustomerWishlistView: React.FC<{ onBack: () => void; embedded?: boo
                         </a>}
                         <button type="button" onClick={() => remove(product.id)} aria-label={`حذف ${product.title} از علاقه‌مندی‌ها`}
                           className="grid size-11 shrink-0 place-items-center rounded-lg border border-slate-200 text-slate-600 hover:bg-rose-50 hover:text-rose-800">
-                          <Trash2 className="size-4" aria-hidden="true" />
+                          <Heart fill="currentColor" className="size-5" aria-hidden="true" />
                         </button>
                       </div>
                     </li>
@@ -195,6 +193,19 @@ export const CustomerWishlistView: React.FC<{ onBack: () => void; embedded?: boo
           </>
         )}
       </div>
-    </CustomerAccountLayout>
+      <aside className="buyer-stack">
+        {entryIds.length === 0 ? <section className="buyer-card">
+          <h3>ذخیره برای خرید بعدی</h3>
+          <p>در صفحهٔ کالا روی قلب بزنید تا به فهرست همین فروشگاه اضافه شود.</p>
+        </section> : <section className="buyer-card">
+          <div className="buyer-line">
+            <div><h3>خرید بعدی من</h3><p>برای دیدن کالاهای دیگر به فروشگاه سر بزنید.</p></div>
+            <img width="90" height="90" src="/assets/seller-journey-1712ec44ac5f12cd.webp" alt="" />
+          </div>
+          <button type="button" className="buyer-action primary" onClick={() => openCatalogCategory('all')}>مشاهده فروشگاه <ArrowLeft size={18} /></button>
+        </section>}
+        <section className="buyer-card"><h3>انتخاب مدل</h3><p>اگر کالا چند رنگ یا مدل دارد، قبل از افزودن به سبد، مدل دلخواهتان را انتخاب کنید.</p></section>
+      </aside>
+    </div>
   );
 };

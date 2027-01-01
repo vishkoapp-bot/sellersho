@@ -373,6 +373,7 @@ export const NotificationDrawer: React.FC<{ isOpen: boolean; onClose: () => void
       <dialog
         ref={dialogRef}
         dir="rtl"
+        data-notifications=""
         data-storefront-theme={storefrontTheme}
         aria-labelledby={titleId}
         onCancel={event => { event.preventDefault(); onClose(); }}

@@ -33,8 +33,6 @@ const HomepagePreviewPage = lazy(() => import('./components/HomepagePreviewPage'
 const CatalogView = lazy(() => import('./components/views/CatalogView').then(module => ({ default: module.CatalogView })));
 const CategoriesTreeView = lazy(() => import('./components/views/CategoriesTreeView').then(module => ({ default: module.CategoriesTreeView })));
 const CustomerProfileView = lazy(() => import('./components/views/CustomerProfileView').then(module => ({ default: module.CustomerProfileView })));
-const CustomerOrdersView = lazy(() => import('./components/views/CustomerOrdersView').then(module => ({ default: module.CustomerOrdersView })));
-const CustomerWishlistView = lazy(() => import('./components/views/CustomerWishlistView').then(module => ({ default: module.CustomerWishlistView })));
 const StaticPageView = lazy(() => import('./components/views/StaticPageView').then(module => ({ default: module.StaticPageView })));
 const partnerRoutes = () => import('./components/views/partnerRoutes');
 const PartnerEntry = lazy(() => import('./components/views/PartnerEntry'));
@@ -390,63 +388,14 @@ export const AppContent: React.FC = () => {
             </Suspense>
             <Footer />
           </>
-        ) : activeView === 'customer_profile' ? (
-          routeStoreSlug ? (
-            <>
-              <SellerStorefrontHeader
-                onOpenSearch={() => setActiveView('seller_storefront', routeStoreSlug ? { storeSlug: routeStoreSlug } : {})}
-                variant="themed"
-              />
-              <CustomerProfileView key={currentUser?.id} onBack={() => setActiveView('seller_storefront', routeStoreSlug ? { storeSlug: routeStoreSlug } : {})} />
+        ) : customerAccountView ? (
+          <CustomerProfileView key={JSON.stringify([currentUser?.id, routeStoreSlug, activeView])}
+            direct={activeView === 'customer_orders' ? 'orders' : activeView === 'customer_wishlist' ? 'wishlist' : undefined}
+            storeTools={routeStoreSlug ? <>
+              <SellerStorefrontHeader variant="themed" onOpenSearch={() => setActiveView('seller_storefront', { storeSlug: routeStoreSlug })} />
               <SellerStorefrontFooter variant="themed" />
-            </>
-          ) : (
-            <>
-              <Header sticky={false} />
-              <Suspense fallback={<StorePageLoading />}>
-                <CustomerProfileView key={currentUser?.id} onBack={() => setActiveView('customer')} />
-              </Suspense>
-              <Footer />
-            </>
-          )
-        ) : activeView === 'customer_orders' ? (
-          routeStoreSlug ? (
-            <>
-              <SellerStorefrontHeader
-                onOpenSearch={() => setActiveView('seller_storefront', routeStoreSlug ? { storeSlug: routeStoreSlug } : {})}
-                variant="themed"
-              />
-              <CustomerOrdersView onBack={() => setActiveView('customer_profile', { storeSlug: routeStoreSlug })} />
-              <SellerStorefrontFooter variant="themed" />
-            </>
-          ) : (
-            <>
-              <Header sticky={false} />
-              <Suspense fallback={<StorePageLoading />}>
-                <CustomerOrdersView onBack={() => setActiveView('customer_profile')} />
-              </Suspense>
-              <Footer />
-            </>
-          )
-        ) : activeView === 'customer_wishlist' ? (
-          routeStoreSlug ? (
-            <>
-              <SellerStorefrontHeader
-                onOpenSearch={() => setActiveView('seller_storefront', routeStoreSlug ? { storeSlug: routeStoreSlug } : {})}
-                variant="themed"
-              />
-              <CustomerWishlistView onBack={() => setActiveView('customer_profile', { storeSlug: routeStoreSlug })} />
-              <SellerStorefrontFooter variant="themed" />
-            </>
-          ) : (
-            <>
-              <Header sticky={false} />
-              <Suspense fallback={<StorePageLoading />}>
-                <CustomerWishlistView onBack={() => setActiveView('customer_profile')} />
-              </Suspense>
-              <Footer />
-            </>
-          )
+            </> : <><Header sticky={false} /><Footer /></>}
+            onBack={() => routeStoreSlug ? setActiveView('seller_storefront', { storeSlug: routeStoreSlug }) : setActiveView('customer')} />
         ) : activeView === 'static_page' ? (
           routeStoreSlug ? (
             <>
@@ -503,7 +452,7 @@ export const AppContent: React.FC = () => {
         <Suspense fallback={<OverlayLoading />}>
           {isTrackingModalOpen && <OrderTrackingModal central={isCentralSite} />}
         </Suspense>
-        {showStorefrontNav ? <Suspense fallback={null}><StorefrontBottomNav /></Suspense> : isCentralSite && !['join', 'supplier_landing', 'dropshipper_landing'].includes(activeView) ? <BottomNav /> : null}
+        {customerAccountView ? null : showStorefrontNav ? <Suspense fallback={null}><StorefrontBottomNav /></Suspense> : isCentralSite && !['join', 'supplier_landing', 'dropshipper_landing'].includes(activeView) ? <BottomNav /> : null}
       </div>
     </div>
   );

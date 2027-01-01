@@ -13,6 +13,8 @@
 @import "./components/admin/admin.css";
 @import "./components/admin/office.css";
 @import "./components/warehouse/warehouse.css";
+@import "./components/customer/customer.css";
+@import "./components/customer/customerDialogs.css";
 
 @keyframes toast-enter {
   from { opacity: 0; transform: translateY(16px) scale(.95); }

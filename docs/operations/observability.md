@@ -9,8 +9,15 @@ reserve the monitoring name exclusively for operations, check Grafana
 security updates, and rehearse the exact candidate on disposable Compose.
 Run `python scripts/rehearse_monitoring.py` with the local Caddy image matching
 the edge version. This exercises the isolated gateway with a local CA and
-fake upstream. Also test real Grafana login, the provisioned dashboard,
-Prometheus, commerce traffic and rollback before scheduling maintenance.
+fake upstream, including failure and recovery. Then run
+`python scripts/rehearse_monitoring.py --collectors` with the pinned
+Grafana and Prometheus images already present locally. It checks two-stage
+authentication, the provisioned panel IDs and a Prometheus query through
+Grafana. The network is isolated and no production data is loaded.
+`--grafana` runs only the login and provisioning subset if Prometheus is
+unavailable. These checks do not exercise public DNS, ACME, application
+traffic, the production credentials or the full release and rollback.
+Rehearse commerce traffic and rollback before scheduling maintenance.
 
 After explicit release and maintenance approval, provision a separate random
 gateway password in the operator password manager. On the server use Caddy

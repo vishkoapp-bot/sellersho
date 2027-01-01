@@ -226,3 +226,59 @@ func TestEDGE01DomainAllowMetrics(t *testing.T) {
 		t.Fatal("unbounded outcome grew a series")
 	}
 }
+
+func TestGetHitRatioCounters(t *testing.T) {
+	m := New()
+	h := RedisHook{Registry: m}
+	ctx := context.Background()
+	for _, err := range []error{nil, redis.Nil, context.DeadlineExceeded} {
+		h.ProcessHook(func(context.Context, redis.Cmder) error { return err })(ctx, redis.NewCmd(ctx, "get", "private-key"))
+	}
+	miss := redis.NewCmd(ctx, "get", "private-key")
+	miss.SetErr(redis.Nil)
+	h.ProcessPipelineHook(func(context.Context, []redis.Cmder) error { return redis.Nil })(ctx, []redis.Cmder{miss, redis.NewCmd(ctx, "get", "private-key"), redis.NewCmd(ctx, "set", "private-key", "private-value")})
+	w := httptest.NewRecorder()
+	m.ServeHTTP(w, httptest.NewRequest("GET", "/metrics", nil))
+	for _, want := range []string{"sellersho_redis_get_hits_total 2\n", "sellersho_redis_get_misses_total 2\n"} {
+		if !strings.Contains(w.Body.String(), want) || strings.Contains(w.Body.String(), "private-") {
+			t.Fatal(want)
+		}
+	}
+}
+
+type stalledScrape struct {
+	*httptest.ResponseRecorder
+	started, resume chan struct{}
+}
+
+func (w *stalledScrape) Write(b []byte) (int, error) {
+	if w.started != nil {
+		close(w.started)
+		w.started = nil
+		<-w.resume
+	}
+	return w.ResponseRecorder.Write(b)
+}
+func TestScrapeDoesNotBlockRequests(t *testing.T) {
+	m := New()
+	mux := http.NewServeMux()
+	serve := m.HTTP(mux, mux)
+	request := func() { serve.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/missing", nil)) }
+	request()
+	started, resume, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	w := &stalledScrape{httptest.NewRecorder(), started, resume}
+	go func() { m.ServeHTTP(w, httptest.NewRequest("GET", "/metrics", nil)); close(done) }()
+	<-started
+	completed := make(chan struct{})
+	go func() { request(); close(completed) }()
+	select {
+	case <-completed:
+	case <-time.After(time.Second):
+		t.Error("scrape blocked HTTP completion")
+	}
+	close(resume)
+	<-done
+	if !strings.Contains(w.Body.String(), "opclass=\"read\",le=\"+Inf\"} 1\n") {
+		t.Error("histogram changed during scrape")
+	}
+}

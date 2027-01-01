@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/drup/platform/internal/observability"
 )
 
 func TestProductionSlowHeaderSocketDeadline(t *testing.T) {
@@ -40,15 +42,23 @@ func TestProductionSlowHeaderSocketDeadline(t *testing.T) {
 
 func TestLimitAPIRequestBodyRejectsOversizedJSONBeforeHandler(t *testing.T) {
 	called := false
-	handler := limitAPIRequestBody(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+	reg := observability.New()
+	mux := http.NewServeMux()
+	mux.HandleFunc("/api/v1/auth/otp/send", func(http.ResponseWriter, *http.Request) {
 		called = true
-	}))
+	})
+	handler := reg.HTTP(mux, limitAPIRequestBody(mux))
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/otp/send", strings.NewReader(strings.Repeat("x", maxAPIRequestBytes+1)))
 	req.Header.Set("Content-Type", "application/json")
 	res := httptest.NewRecorder()
 	handler.ServeHTTP(res, req)
 	if res.Code != http.StatusRequestEntityTooLarge || called {
 		t.Fatalf("oversized JSON request reached handler or returned wrong status: code=%d called=%v", res.Code, called)
+	}
+	metrics := httptest.NewRecorder()
+	reg.ServeHTTP(metrics, httptest.NewRequest("GET", "/metrics", nil))
+	if !strings.Contains(metrics.Body.String(), `route="/api/v1/auth/otp/send",status="413"`) {
+		t.Fatal("oversized request missing from route metrics")
 	}
 }
 

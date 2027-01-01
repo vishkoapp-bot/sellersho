@@ -1,5 +1,27 @@
 # OBS-01 infrastructure checkpoint
 
+## Open the private dashboard
+
+Run `ssh -N -L 127.0.0.1:13000:127.0.0.1:3000 sellersho-newserver`
+and open [Sellersho correctness and capacity](http://127.0.0.1:13000/d/sellersho-capacity/sellersho-correctness-and-capacity).
+Use the existing Grafana login. Close the tunnel when finished.
+
+The dashboard refreshes every minute. HTTP live tracks the existing
+successful GET /api/live probe over the last minute. Check the scrape
+and database and Redis indicators alongside it. Backend latency includes
+probes and internal traffic. Caddy measures edge traffic separately.
+The endpoint table groups observed methods and registered patterns,
+including wildcard handlers. Histogram percentiles are estimates. The
+highest finite bucket is 30 seconds. Idle endpoints have no percentile.
+
+Range counts use Prometheus increase and can be fractional or miss
+the first occurrence of a new series. Cross-check the current process
+counters and filter by status, method, route and outcome. Cancellation
+can overlap a 500. Check the admin request ring promptly for individual
+requests. Redis GET includes pipelines and excludes errors and other
+commands. Empty cache ratios mean no observations. Database utilization
+uses the application pool limit, independent of PostgreSQL session counts.
+
 Metrics listen on 0.0.0.0:9090 INSIDE the backend container, separately
 from public routes. Do not publish that port publicly or proxy it through
 Caddy/nginx. The collector reaches it (and Caddy :2019/metrics and nginx

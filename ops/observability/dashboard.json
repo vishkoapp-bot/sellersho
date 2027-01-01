@@ -3,8 +3,8 @@
  "description": "VISUALIZATION ONLY: the Prometheus alert rules behind this dashboard have no delivery path — no Alertmanager, no Grafana contact point. The operator channel is the in-app admin-panel notification inbox (in-app poller); see docs/operations/observability.md.",
  "uid": "sellersho-capacity",
  "schemaVersion": 39,
- "version": 2,
- "refresh": "15s",
+ "version": 3,
+ "refresh": "1m",
  "time": {
   "from": "now-1h",
   "to": "now"
@@ -37,12 +37,817 @@
  },
  "panels": [
   {
+   "id": 25,
+   "type": "stat",
+   "title": "Backend scrape",
+   "gridPos": {
+    "x": 0,
+    "y": 0,
+    "w": 4,
+    "h": 4
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${DS_PROMETHEUS}"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "min(up{job=\"sellersho-backend\"})",
+     "legendFormat": "Backend scrape",
+     "instant": true,
+     "range": false
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none",
+     "mappings": [
+      {
+       "type": "value",
+       "options": {
+        "0": {
+         "text": "DOWN",
+         "color": "red"
+        },
+        "1": {
+         "text": "UP",
+         "color": "green"
+        }
+       }
+      }
+     ],
+     "noValue": "Unknown"
+    },
+    "overrides": []
+   },
+   "options": {
+    "colorMode": "background",
+    "graphMode": "none",
+    "textMode": "value",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    }
+   }
+  },
+  {
+   "id": 26,
+   "type": "stat",
+   "title": "HTTP live · 1m",
+   "gridPos": {
+    "x": 4,
+    "y": 0,
+    "w": 4,
+    "h": 4
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${DS_PROMETHEUS}"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "(sum(increase(sellersho_http_duration_seconds_count{method=\"GET\",route=\"/api/live\",status=\"200\"}[1m])) > bool 0) or vector(0)",
+     "legendFormat": "HTTP live · 1m",
+     "instant": true,
+     "range": false
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none",
+     "mappings": [
+      {
+       "type": "value",
+       "options": {
+        "0": {
+         "text": "DOWN",
+         "color": "red"
+        },
+        "1": {
+         "text": "UP",
+         "color": "green"
+        }
+       }
+      }
+     ],
+     "noValue": "Unknown"
+    },
+    "overrides": []
+   },
+   "options": {
+    "colorMode": "background",
+    "graphMode": "none",
+    "textMode": "value",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    }
+   }
+  },
+  {
+   "id": 27,
+   "type": "stat",
+   "title": "PostgreSQL",
+   "gridPos": {
+    "x": 8,
+    "y": 0,
+    "w": 4,
+    "h": 4
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${DS_PROMETHEUS}"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "min(sellersho_postgres_up)",
+     "legendFormat": "PostgreSQL",
+     "instant": true,
+     "range": false
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none",
+     "mappings": [
+      {
+       "type": "value",
+       "options": {
+        "0": {
+         "text": "DOWN",
+         "color": "red"
+        },
+        "1": {
+         "text": "UP",
+         "color": "green"
+        }
+       }
+      }
+     ],
+     "noValue": "Unknown"
+    },
+    "overrides": []
+   },
+   "options": {
+    "colorMode": "background",
+    "graphMode": "none",
+    "textMode": "value",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    }
+   }
+  },
+  {
+   "id": 28,
+   "type": "stat",
+   "title": "Redis",
+   "gridPos": {
+    "x": 12,
+    "y": 0,
+    "w": 4,
+    "h": 4
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${DS_PROMETHEUS}"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "min(sellersho_redis_up)",
+     "legendFormat": "Redis",
+     "instant": true,
+     "range": false
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none",
+     "mappings": [
+      {
+       "type": "value",
+       "options": {
+        "0": {
+         "text": "DOWN",
+         "color": "red"
+        },
+        "1": {
+         "text": "UP",
+         "color": "green"
+        }
+       }
+      }
+     ],
+     "noValue": "Unknown"
+    },
+    "overrides": []
+   },
+   "options": {
+    "colorMode": "background",
+    "graphMode": "none",
+    "textMode": "value",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    }
+   }
+  },
+  {
+   "id": 29,
+   "type": "stat",
+   "title": "4xx · selected range",
+   "gridPos": {
+    "x": 16,
+    "y": 0,
+    "w": 4,
+    "h": 4
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${DS_PROMETHEUS}"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum(increase(sellersho_http_duration_seconds_count{status=~\"4..\"}[$__range])) or (0 * (min(up{job=\"sellersho-backend\"}) == 1))",
+     "legendFormat": "4xx",
+     "instant": true,
+     "range": false
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "decimals": 0,
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "orange",
+        "value": 1
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "description": "Estimated change in counters over the selected range. A new series needs two scrapes. See process totals below for isolated failures.",
+   "options": {
+    "colorMode": "background",
+    "graphMode": "none",
+    "textMode": "value",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    }
+   }
+  },
+  {
+   "id": 30,
+   "type": "stat",
+   "title": "5xx · selected range",
+   "gridPos": {
+    "x": 20,
+    "y": 0,
+    "w": 4,
+    "h": 4
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${DS_PROMETHEUS}"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum(increase(sellersho_http_duration_seconds_count{status=~\"5..\"}[$__range])) or (0 * (min(up{job=\"sellersho-backend\"}) == 1))",
+     "legendFormat": "5xx",
+     "instant": true,
+     "range": false
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "decimals": 0,
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "red",
+        "value": 1
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "description": "Estimated change in counters over the selected range. A new series needs two scrapes. See process totals below for isolated failures.",
+   "options": {
+    "colorMode": "background",
+    "graphMode": "none",
+    "textMode": "value",
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    }
+   }
+  },
+  {
+   "id": 31,
+   "type": "timeseries",
+   "title": "All backend requests · 5m",
+   "gridPos": {
+    "x": 0,
+    "y": 4,
+    "w": 12,
+    "h": 8
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${DS_PROMETHEUS}"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "histogram_quantile(0.95, sum by (le)(rate(sellersho_http_duration_seconds_bucket[5m])))",
+     "legendFormat": "p95"
+    },
+    {
+     "refId": "B",
+     "expr": "histogram_quantile(0.99, sum by (le)(rate(sellersho_http_duration_seconds_bucket[5m])))",
+     "legendFormat": "p99"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s"
+    },
+    "overrides": []
+   }
+  },
+  {
+   "id": 32,
+   "type": "timeseries",
+   "title": "All edge requests · 5m",
+   "gridPos": {
+    "x": 12,
+    "y": 4,
+    "w": 12,
+    "h": 8
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${DS_PROMETHEUS}"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "histogram_quantile(0.95, sum by (le)(rate(caddy_http_request_duration_seconds_bucket[5m])))",
+     "legendFormat": "p95"
+    },
+    {
+     "refId": "B",
+     "expr": "histogram_quantile(0.99, sum by (le)(rate(caddy_http_request_duration_seconds_bucket[5m])))",
+     "legendFormat": "p99"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s"
+    },
+    "overrides": []
+   }
+  },
+  {
+   "id": 33,
+   "type": "table",
+   "title": "Endpoint p99 · selected range",
+   "gridPos": {
+    "x": 0,
+    "y": 12,
+    "w": 12,
+    "h": 11
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${DS_PROMETHEUS}"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "histogram_quantile(0.99, sum by (le, method, route)(increase(sellersho_http_duration_seconds_bucket[$__range]))) >= 0",
+     "legendFormat": "p99",
+     "instant": true,
+     "range": false,
+     "format": "table"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s"
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "route"
+      },
+      "properties": [
+       {
+        "id": "custom.width",
+        "value": 380
+       }
+      ]
+     }
+    ]
+   },
+   "description": "All observed method and route patterns with measurable traffic. Prefix handlers group subpaths. Percentiles are histogram estimates.",
+   "transformations": [
+    {
+     "id": "organize",
+     "options": {
+      "excludeByName": {
+       "Time": true
+      },
+      "renameByName": {
+       "Value": "p99"
+      }
+     }
+    }
+   ],
+   "options": {
+    "showHeader": true,
+    "sortBy": [
+     {
+      "displayName": "p99",
+      "desc": true
+     }
+    ]
+   }
+  },
+  {
+   "id": 34,
+   "type": "table",
+   "title": "Failed requests · selected range",
+   "gridPos": {
+    "x": 12,
+    "y": 12,
+    "w": 12,
+    "h": 11
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${DS_PROMETHEUS}"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum by (method, route, status, outcome)(increase(sellersho_http_duration_seconds_count{status=~\"[45]..\"}[$__range])) > 0",
+     "legendFormat": "Estimated failures",
+     "instant": true,
+     "range": false,
+     "format": "table"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short"
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "route"
+      },
+      "properties": [
+       {
+        "id": "custom.width",
+        "value": 380
+       }
+      ]
+     }
+    ]
+   },
+   "description": "HTTP 4xx and 5xx. New series can miss their initial failure. See process counters below.",
+   "transformations": [
+    {
+     "id": "organize",
+     "options": {
+      "excludeByName": {
+       "Time": true
+      },
+      "renameByName": {
+       "Value": "Estimated failures"
+      }
+     }
+    }
+   ],
+   "options": {
+    "showHeader": true,
+    "sortBy": [
+     {
+      "displayName": "Estimated failures",
+      "desc": true
+     }
+    ]
+   }
+  },
+  {
+   "id": 35,
+   "type": "table",
+   "title": "Failures · since backend start",
+   "gridPos": {
+    "x": 0,
+    "y": 23,
+    "w": 12,
+    "h": 9
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${DS_PROMETHEUS}"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum by (method, route, status, outcome)(sellersho_http_duration_seconds_count{status=~\"[45]..\"}) > 0",
+     "legendFormat": "Failures",
+     "instant": true,
+     "range": false,
+     "format": "table"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short"
+    },
+    "overrides": [
+     {
+      "matcher": {
+       "id": "byName",
+       "options": "route"
+      },
+      "properties": [
+       {
+        "id": "custom.width",
+        "value": 380
+       }
+      ]
+     }
+    ]
+   },
+   "description": "Current process counters at the range end, including first occurrences. Reset on restart.",
+   "transformations": [
+    {
+     "id": "organize",
+     "options": {
+      "excludeByName": {
+       "Time": true
+      },
+      "renameByName": {
+       "Value": "Failures"
+      }
+     }
+    }
+   ],
+   "options": {
+    "showHeader": true,
+    "sortBy": [
+     {
+      "displayName": "Failures",
+      "desc": true
+     }
+    ]
+   }
+  },
+  {
+   "id": 36,
+   "type": "timeseries",
+   "title": "Errors and interrupted requests / second · 5m",
+   "gridPos": {
+    "x": 12,
+    "y": 23,
+    "w": 12,
+    "h": 9
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${DS_PROMETHEUS}"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum(rate(sellersho_http_duration_seconds_count{status=~\"4..\"}[5m])) or (0 * (min(up{job=\"sellersho-backend\"}) == 1))",
+     "legendFormat": "4xx"
+    },
+    {
+     "refId": "B",
+     "expr": "sum(rate(sellersho_http_duration_seconds_count{status=~\"5..\"}[5m])) or (0 * (min(up{job=\"sellersho-backend\"}) == 1))",
+     "legendFormat": "5xx"
+    },
+    {
+     "refId": "C",
+     "expr": "sum(rate(sellersho_http_duration_seconds_count{outcome=\"canceled\"}[5m])) or (0 * (min(up{job=\"sellersho-backend\"}) == 1))",
+     "legendFormat": "Canceled"
+    },
+    {
+     "refId": "D",
+     "expr": "sum(rate(sellersho_http_duration_seconds_count{outcome=\"timeout\"}[5m])) or (0 * (min(up{job=\"sellersho-backend\"}) == 1))",
+     "legendFormat": "Timeout"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short"
+    },
+    "overrides": []
+   },
+   "description": "Outcomes can overlap HTTP codes. Do not add these series."
+  },
+  {
+   "id": 37,
+   "type": "timeseries",
+   "title": "Cache hit rate · 5m",
+   "gridPos": {
+    "x": 0,
+    "y": 32,
+    "w": 12,
+    "h": 8
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${DS_PROMETHEUS}"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum(rate(sellersho_redis_get_hits_total[5m])) / (sum(rate(sellersho_redis_get_hits_total[5m])) + sum(rate(sellersho_redis_get_misses_total[5m])))",
+     "legendFormat": "Redis GET"
+    },
+    {
+     "refId": "B",
+     "expr": "sum(rate(sellersho_domain_allow_cache_hits_total[5m])) / (sum(rate(sellersho_domain_allow_cache_hits_total[5m])) + sum(rate(sellersho_domain_allow_cache_misses_total[5m])))",
+     "legendFormat": "Domain lookup"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percentunit"
+    },
+    "overrides": []
+   },
+   "description": "Successful GETs divided by hits plus misses. Excludes errors. No lookups means no ratio."
+  },
+  {
+   "id": 38,
+   "type": "timeseries",
+   "title": "Database pool · connections",
+   "gridPos": {
+    "x": 12,
+    "y": 32,
+    "w": 12,
+    "h": 8
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${DS_PROMETHEUS}"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sellersho_db_open",
+     "legendFormat": "open"
+    },
+    {
+     "refId": "B",
+     "expr": "sellersho_db_idle",
+     "legendFormat": "idle"
+    },
+    {
+     "refId": "C",
+     "expr": "sellersho_db_in_use",
+     "legendFormat": "in_use"
+    },
+    {
+     "refId": "D",
+     "expr": "sellersho_db_max_open",
+     "legendFormat": "max_open"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short"
+    },
+    "overrides": []
+   }
+  },
+  {
+   "id": 39,
+   "type": "timeseries",
+   "title": "PostgreSQL · sessions",
+   "gridPos": {
+    "x": 0,
+    "y": 40,
+    "w": 12,
+    "h": 8
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${DS_PROMETHEUS}"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sellersho_pg_connections",
+     "legendFormat": "connections"
+    },
+    {
+     "refId": "B",
+     "expr": "sellersho_pg_active_connections",
+     "legendFormat": "active_connections"
+    },
+    {
+     "refId": "C",
+     "expr": "sellersho_pg_idle_connections",
+     "legendFormat": "idle_connections"
+    },
+    {
+     "refId": "D",
+     "expr": "sellersho_pg_locked",
+     "legendFormat": "locked"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short"
+    },
+    "overrides": []
+   }
+  },
+  {
+   "id": 40,
+   "type": "timeseries",
+   "title": "Database pool · utilization",
+   "gridPos": {
+    "x": 12,
+    "y": 40,
+    "w": 12,
+    "h": 8
+   },
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${DS_PROMETHEUS}"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sellersho_db_in_use / (sellersho_db_max_open > 0)",
+     "legendFormat": "In use / limit"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percentunit"
+    },
+    "overrides": []
+   }
+  },
+  {
    "id": 1,
    "type": "timeseries",
    "title": "API requests / second",
    "gridPos": {
     "x": 0,
-    "y": 0,
+    "y": 48,
     "w": 12,
     "h": 8
    },
@@ -63,7 +868,7 @@
    "title": "Domain allow checks / second",
    "gridPos": {
     "x": 12,
-    "y": 0,
+    "y": 48,
     "w": 12,
     "h": 8
    },
@@ -84,7 +889,7 @@
    "title": "API p95 by route",
    "gridPos": {
     "x": 0,
-    "y": 8,
+    "y": 56,
     "w": 12,
     "h": 8
    },
@@ -127,7 +932,7 @@
    "title": "API p99 by route",
    "gridPos": {
     "x": 12,
-    "y": 8,
+    "y": 56,
     "w": 12,
     "h": 8
    },
@@ -170,7 +975,7 @@
    "title": "Active HTTP requests",
    "gridPos": {
     "x": 0,
-    "y": 16,
+    "y": 64,
     "w": 12,
     "h": 8
    },
@@ -191,7 +996,7 @@
    "title": "Dependency p95",
    "gridPos": {
     "x": 12,
-    "y": 16,
+    "y": 64,
     "w": 12,
     "h": 8
    },
@@ -212,7 +1017,7 @@
    "title": "Pool waits / second",
    "gridPos": {
     "x": 0,
-    "y": 24,
+    "y": 72,
     "w": 12,
     "h": 8
    },
@@ -222,7 +1027,7 @@
    },
    "targets": [
     {
-     "expr": "rate(sellersho_db_wait_seconds_total[5m])",
+     "expr": "rate(sellersho_db_wait_total[5m])",
      "refId": "A"
     }
    ]
@@ -230,10 +1035,10 @@
   {
    "id": 8,
    "type": "timeseries",
-   "title": "DB in use",
+   "title": "Mean database pool wait · 5m",
    "gridPos": {
     "x": 12,
-    "y": 24,
+    "y": 72,
     "w": 12,
     "h": 8
    },
@@ -243,10 +1048,16 @@
    },
    "targets": [
     {
-     "expr": "sellersho_db_in_use",
+     "expr": "rate(sellersho_db_wait_seconds_total[5m]) / (rate(sellersho_db_wait_total[5m]) > 0)",
      "refId": "A"
     }
-   ]
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s"
+    },
+    "overrides": []
+   }
   },
   {
    "id": 9,
@@ -254,7 +1065,7 @@
    "title": "Postgres lock waiters",
    "gridPos": {
     "x": 0,
-    "y": 32,
+    "y": 80,
     "w": 12,
     "h": 8
    },
@@ -273,10 +1084,10 @@
    "id": 10,
    "type": "timeseries",
    "title": "Expiry seconds since success",
- "description": "Seconds since the expiry worker's last successful run. The gauge is 0 when no run is on record, and the query is guarded (gauge > 0) so a never-run job shows no line instead of ~57 years (time() - 0). A climbing line is a stalled job.",
+   "description": "Seconds since the expiry worker's last successful run. The gauge is 0 when no run is on record, and the query is guarded (gauge > 0) so a never-run job shows no line instead of ~57 years (time() - 0). A climbing line is a stalled job.",
    "gridPos": {
     "x": 12,
-    "y": 32,
+    "y": 80,
     "w": 12,
     "h": 8
    },
@@ -297,7 +1108,7 @@
    "title": "Go heap",
    "gridPos": {
     "x": 0,
-    "y": 40,
+    "y": 88,
     "w": 12,
     "h": 8
    },
@@ -318,7 +1129,7 @@
    "title": "Goroutines",
    "gridPos": {
     "x": 12,
-    "y": 40,
+    "y": 88,
     "w": 12,
     "h": 8
    },
@@ -339,7 +1150,7 @@
    "title": "Host CPU",
    "gridPos": {
     "x": 0,
-    "y": 48,
+    "y": 96,
     "w": 12,
     "h": 8
    },
@@ -360,7 +1171,7 @@
    "title": "Host available memory",
    "gridPos": {
     "x": 12,
-    "y": 48,
+    "y": 96,
     "w": 12,
     "h": 8
    },
@@ -381,7 +1192,7 @@
    "title": "Host root disk free",
    "gridPos": {
     "x": 0,
-    "y": 56,
+    "y": 104,
     "w": 12,
     "h": 8
    },
@@ -404,7 +1215,7 @@
    "description": "Share of API requests completing within each SLO bound, split by read/mutation class (opclass label). Read bounds 300ms (p95) / 1000ms (p99); mutation bounds 750ms (p95) / 2000ms (p99).",
    "gridPos": {
     "x": 0,
-    "y": 64,
+    "y": 112,
     "w": 12,
     "h": 8
    },
@@ -464,7 +1275,7 @@
    "description": "sellersho_disk_free_ratio: the backend container's rootfs free ratio via Statfs(\"/\") (backend/internal/observability/disk_linux.go). On this host the container rootfs sits on the same /dev/vda1 as the host root, so it usually tracks the host series — but the alert rule deliberately uses the HOST node_exporter series, because the container view can diverge (overlay mounts). Red line: 15% (same threshold as the in-app disk alert).",
    "gridPos": {
     "x": 12,
-    "y": 64,
+    "y": 112,
     "w": 12,
     "h": 8
    },
@@ -504,7 +1315,7 @@
    "description": "Caddy handler request counts by HTTP status code (caddy_http_request_duration_seconds_count, verified live on the edge container 2026-11-18). TLS handshake errors have NO series in Caddy metrics (no caddy_tls_* series exists) and Caddy writes no access log, so TLS failures are unmeasured until EDGE-01; do not read this panel as TLS health.",
    "gridPos": {
     "x": 0,
-    "y": 72,
+    "y": 120,
     "w": 12,
     "h": 8
    },
@@ -527,7 +1338,7 @@
    "description": "Edge p95 latency from the Caddy handler histogram, by status code. This covers asset latency only in aggregate: Caddy series carry no path/class label, so per-class asset latency is not separable here — per-class durations live in the nginx stdout telemetry log (class=asset), not in Prometheus. Upstream health: caddy_reverse_proxy_upstreams_healthy.",
    "gridPos": {
     "x": 12,
-    "y": 72,
+    "y": 120,
     "w": 12,
     "h": 8
    },
@@ -550,7 +1361,7 @@
    "description": "Frontend nginx via nginx-prometheus-exporter (scrapes stub_status at 127.0.0.1:8081). Frontend RUM/web-vitals counts are browser-local (window.__sellershoWebVitals) until a backend ingest endpoint exists — see src/utils/webVitals.ts.",
    "gridPos": {
     "x": 0,
-    "y": 80,
+    "y": 128,
     "w": 12,
     "h": 8
    },
@@ -578,7 +1389,7 @@
    "description": "G-03 companion view: Grafana has no datasource that can call the authenticated admin lookup API, so this panel does NOT query — it links to the admin-panel lookup view and the documented curl instead.",
    "gridPos": {
     "x": 12,
-    "y": 80,
+    "y": 128,
     "w": 12,
     "h": 8
    },
@@ -594,7 +1405,7 @@
    "description": "Time since each job's last successful run (D-04 per-job gauges). A climbing line is a stalled job; the in-app job_stale condition fires when ANY job exceeds its own threshold (expiry 18s, ad-cleanup 32s, qc-deadline 92s, supplier-sla 93s, delivery-lock-releaser 190s, monthly-settlement 184s). Panel 10 (expiry) is the legacy alias of unpaid-order-expiry. Jobs with no successful run on record (gauge 0 — e.g. monthly-settlement while settlement is unconfigured) show no line: the queries are guarded (gauge > 0) so they never render as ~57 years (time() - 0).",
    "gridPos": {
     "x": 0,
-    "y": 88,
+    "y": 136,
     "w": 12,
     "h": 8
    },
@@ -642,7 +1453,7 @@
    "description": "Ready-work backlog count per job (D-04 gauges). monthly-settlement backlog is 0 while settlement is unconfigured (its designed inert default). Oldest-age gauges (worker_*_oldest_age_seconds) exist per job; query them ad hoc, e.g. sellersho_worker_delivery_lock_releaser_oldest_age_seconds.",
    "gridPos": {
     "x": 12,
-    "y": 88,
+    "y": 136,
     "w": 12,
     "h": 8
    },
@@ -690,7 +1501,7 @@
    "description": "D-06 saturation view (backend-worker scope): rejects counted separately from other 5xx as sellersho_http_rejects_total{reason} — all three paths increment it (request_overloaded, request_body_too_large, service_draining) — and admission-slot occupancy as sellersho_admission_inflight{lane}. G-08 (drive past 64 concurrent slots, show the counter move) still needs the disposable-stack run.",
    "gridPos": {
     "x": 0,
-    "y": 96,
+    "y": 144,
     "w": 12,
     "h": 8
    },

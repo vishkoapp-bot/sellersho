@@ -3,6 +3,7 @@
 package observability
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"database/sql"
@@ -16,6 +17,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -29,14 +31,15 @@ type sample struct {
 	RequestBytes, ResponseBytes int64
 }
 type Registry struct {
-	alertMu sync.Mutex
-	pending map[string]bool
-	mu      sync.Mutex
-	http    map[string]*sample
-	ops     map[string]*sample
-	active  int64
-	db      *sql.DB
-	gauges  map[string]float64
+	redisHits, redisMisses atomic.Uint64
+	alertMu                sync.Mutex
+	pending                map[string]bool
+	mu                     sync.Mutex
+	http                   map[string]*sample
+	ops                    map[string]*sample
+	active                 int64
+	db                     *sql.DB
+	gauges                 map[string]float64
 	// rejects counts admission rejections by bounded reason (D-06):
 	// "request_overloaded" (request-budget 503), "service_draining"
 	// (drain 503), "request_body_too_large" (oversize-body 413/414
@@ -592,13 +595,20 @@ func emit(w io.Writer, name, key string, s *sample) {
 // because an unvalidated exposition change could break the scrape.
 func (m *Registry) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
+	// Keep sorting, histogram formatting, runtime probes and network writes
+	// outside the request lock. Only the small fixed counters are buffered here.
+	var counters bytes.Buffer
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	fmt.Fprintf(w, "sellersho_http_active %d\n", m.active)
+	requests, operations := copySamples(m.http), copySamples(m.ops)
+	db := m.db
+	m.writeCounters(&counters)
+	m.mu.Unlock()
+	_, _ = counters.WriteTo(w)
+	fmt.Fprintf(w, "sellersho_redis_get_hits_total %d\nsellersho_redis_get_misses_total %d\n", m.redisHits.Load(), m.redisMisses.Load())
 	for _, group := range []struct {
 		name   string
 		values map[string]*sample
-	}{{"sellersho_http_duration_seconds", m.http}, {"sellersho_operation_duration_seconds", m.ops}} {
+	}{{"sellersho_http_duration_seconds", requests}, {"sellersho_operation_duration_seconds", operations}} {
 		keys := make([]string, 0, len(group.values))
 		for k := range group.values {
 			keys = append(keys, k)
@@ -612,6 +622,31 @@ func (m *Registry) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	for name, value := range processMetrics() {
+		fmt.Fprintf(w, "sellersho_%s %g\n", name, value)
+	}
+	var mem runtime.MemStats
+	runtime.ReadMemStats(&mem)
+	fmt.Fprintf(w, "sellersho_go_goroutines %d\nsellersho_go_heap_bytes %d\nsellersho_go_gc_pause_seconds_total %g\n", runtime.NumGoroutine(), mem.HeapAlloc, float64(mem.PauseTotalNs)/1e9)
+	if db != nil {
+		s := db.Stats()
+		fmt.Fprintf(w, "sellersho_db_max_open %d\n", s.MaxOpenConnections)
+		fmt.Fprintf(w, "sellersho_db_open %d\nsellersho_db_in_use %d\nsellersho_db_idle %d\nsellersho_db_wait_total %d\nsellersho_db_wait_seconds_total %g\n", s.OpenConnections, s.InUse, s.Idle, s.WaitCount, s.WaitDuration.Seconds())
+	}
+}
+
+func copySamples(src map[string]*sample) map[string]*sample {
+	dst := make(map[string]*sample, len(src))
+	for k, v := range src {
+		snapshot := *v
+		snapshot.Buckets = append([]int64(nil), v.Buckets...)
+		dst[k] = &snapshot
+	}
+	return dst
+}
+
+func (m *Registry) writeCounters(w io.Writer) {
+	fmt.Fprintf(w, "sellersho_http_active %d\n", m.active)
 	for name, value := range m.gauges {
 		fmt.Fprintf(w, "sellersho_%s %g\n", name, value)
 	}
@@ -681,16 +716,6 @@ func (m *Registry) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			fmt.Fprintf(w, "sellersho_domain_allow_duration_seconds_bucket{le=%q} %d\n", fmt.Sprint(b), s.Buckets[i])
 		}
 		fmt.Fprintf(w, "sellersho_domain_allow_duration_seconds_bucket{le=\"+Inf\"} %d\n", s.Count)
-	}
-	for name, value := range processMetrics() {
-		fmt.Fprintf(w, "sellersho_%s %g\n", name, value)
-	}
-	var mem runtime.MemStats
-	runtime.ReadMemStats(&mem)
-	fmt.Fprintf(w, "sellersho_go_goroutines %d\nsellersho_go_heap_bytes %d\nsellersho_go_gc_pause_seconds_total %g\n", runtime.NumGoroutine(), mem.HeapAlloc, float64(mem.PauseTotalNs)/1e9)
-	if m.db != nil {
-		s := m.db.Stats()
-		fmt.Fprintf(w, "sellersho_db_open %d\nsellersho_db_in_use %d\nsellersho_db_idle %d\nsellersho_db_wait_total %d\nsellersho_db_wait_seconds_total %g\n", s.OpenConnections, s.InUse, s.Idle, s.WaitCount, s.WaitDuration.Seconds())
 	}
 	// PERF-03 G5: pool-wait histogram (per-interval mean waits; see
 	// sampleDBWaitLocked). Emitted only once at least one interval

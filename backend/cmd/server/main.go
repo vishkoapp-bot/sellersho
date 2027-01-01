@@ -2553,7 +2553,7 @@ func run(signalCtx context.Context) (result error) {
 	log.Printf("Running at http://localhost%s", addr)
 	log.Printf("==================================================")
 
-	server := newHTTPServer(addr, limitAPIRequestBody(observability.Default.HTTP(mux, state.Admission(enableCORS(requestbudget.NewWithReporter(requestbudget.DefaultConfig(), observability.Default)(mux), cfg)))))
+	server := newHTTPServer(addr, observability.Default.HTTP(mux, limitAPIRequestBody(state.Admission(enableCORS(requestbudget.NewWithReporter(requestbudget.DefaultConfig(), observability.Default)(mux), cfg)))))
 
 	process.Server = server
 	stopStartup()

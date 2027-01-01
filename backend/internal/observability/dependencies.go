@@ -33,11 +33,26 @@ func outcome(ctx context.Context, err error) string {
 	}
 	return "error"
 }
+
+// Count GET outcomes without inspecting keys or payloads. Errors are
+// dependency failures and must not reduce the cache hit ratio.
+func (h RedisHook) countGet(cmd redis.Cmder, err error) {
+	if cmd.Name() != "get" {
+		return
+	}
+	switch err {
+	case nil:
+		h.Registry.redisHits.Add(1)
+	case redis.Nil:
+		h.Registry.redisMisses.Add(1)
+	}
+}
 func (h RedisHook) ProcessHook(next redis.ProcessHook) redis.ProcessHook {
 	return func(ctx context.Context, cmd redis.Cmder) error {
 		start := time.Now()
 		err := next(ctx, cmd)
 		d := time.Since(start)
+		h.countGet(cmd, err)
 		h.Registry.Observe("redis", cmd.Name(), outcome(ctx, err), d)
 		// G-03: attach a Redis span to the request's pending ring
 		// record. cmd.Name() is the bounded command name only —
@@ -51,6 +66,9 @@ func (h RedisHook) ProcessPipelineHook(next redis.ProcessPipelineHook) redis.Pro
 		start := time.Now()
 		err := next(ctx, cmds)
 		d := time.Since(start)
+		for _, cmd := range cmds {
+			h.countGet(cmd, cmd.Err())
+		}
 		h.Registry.Observe("redis", "pipeline", outcome(ctx, err), d)
 		// G-03: pipeline span, same as ProcessHook above.
 		h.Registry.RecordSpan(ctx, "redis", "pipeline", outcome(ctx, err), d)

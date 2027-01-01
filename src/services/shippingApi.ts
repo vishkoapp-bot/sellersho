@@ -316,7 +316,11 @@ export class QuoteSession {
         this.mismatchRefetchPending = false;
         const code = e?.body?.error || (typeof e?.status === 'number' && e.status === 0 ? 'quote_timeout_or_network' : '');
         this.errorCode = code;
-        if (code === 'shipping_address_required') {
+        if (e?.body?.code === 'shipping_destination_unmapped' || (e?.body?.tapinError === true && typeof code === 'string' && code.startsWith('استان/شهر مقصد '))) {
+          this.errorCode = 'shipping_destination_unmapped';
+          this.status = 'error';
+          this.message = 'استان و شهر این نشانی در فهرست تاپین پیدا نشد. استان و شهر را دوباره از فهرست انتخاب کنید.';
+        } else if (code === 'shipping_address_required') {
           this.status = 'warning';
           this.message = INCOMPLETE_ADDRESS_MESSAGE;
         } else if (code === 'inventory_origin_unavailable') {

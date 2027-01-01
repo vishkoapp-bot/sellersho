@@ -160,6 +160,10 @@ export const CartDrawer: React.FC = () => {
   const shippingQuote = quoteSession.quote;
   const shippingQuoteState = quoteSession.status;
   const shippingQuoteMessage = quoteSession.message;
+  const needsCity = quoteSession.errorCode === 'shipping_destination_unmapped';
+  const editDestination = () => {
+    document.getElementById('cart-checkout-province')?.focus();
+  };
   const retryShippingQuote = () => {
     quoteSession.retry();
   };
@@ -320,10 +324,13 @@ export const CartDrawer: React.FC = () => {
             const legItems = (shippingQuote.allocations || [])
               .filter((allocation) => allocation.legIndex === leg.legIndex)
               .map((allocation) => {
-                const line = displayItems.find((item) => item.product.id === allocation.productId && (!allocation.variantId || item.selectedVariantId === allocation.variantId));
+                // The server may fill in an implicit SKU for a simple product.
+                const sameProduct = displayItems.filter(item => item.product.id === allocation.productId);
+                const line = sameProduct.find(item => item.selectedVariantId === allocation.variantId)
+                  ?? sameProduct.find(item => !item.selectedVariantId);
                 const variant = line && line.selectedVariantId ? (line.product.variants ?? []).find((v) => v.id === line.selectedVariantId) : undefined;
                 return {
-                  name: line ? (variant ? `${line.product.title} (${variant.variantName || variant.name})` : line.product.title) : allocation.productId,
+                  name: variant ? `${line!.product.title} (${variant.variantName || variant.name})` : sameProduct[0]?.product.title ?? 'کالا',
                   quantity: allocation.quantity,
                 };
               });
@@ -366,10 +373,10 @@ export const CartDrawer: React.FC = () => {
           <p className="text-[11px] text-slate-500 leading-5">{shippingQuoteMessage || 'برای ثبت سفارش، هزینه ارسال باید محاسبه شود. لطفاً دوباره تلاش کنید.'}</p>
           <button
             type="button"
-            onClick={retryShippingQuote}
+            onClick={needsCity ? editDestination : retryShippingQuote}
             className="min-h-11 rounded-full bg-amber-100 px-4 text-sm font-bold text-amber-900 hover:bg-amber-200"
           >
-            تلاش دوباره
+            {needsCity ? 'اصلاح استان و شهر' : 'تلاش دوباره'}
           </button>
         </div>
       )}
@@ -917,7 +924,7 @@ export const CartDrawer: React.FC = () => {
                       {needsCouponQuote ? 'کد تخفیف را بررسی کنید یا کادر آن را پاک کنید.' :
                         mismatch && !mismatch.acknowledged ? 'هزینهٔ جدید را در بخش ارسال بررسی و تأیید کنید.' :
                         shippingQuoteState === 'warning' && !isQuoteRefreshing ? 'برای ادامه، نشانی را کامل کنید.' :
-                        shippingQuoteState === 'error' && !isQuoteRefreshing ? 'در بخش ارسال، محاسبهٔ هزینه را دوباره انجام دهید.' :
+                        shippingQuoteState === 'error' && !isQuoteRefreshing ? (needsCity ? 'استان و شهر نشانی تحویل را اصلاح کنید.' : 'در بخش ارسال، محاسبهٔ هزینه را دوباره انجام دهید.') :
                         'هزینهٔ ارسال در حال محاسبه است.'}
                     </p>
                   )}

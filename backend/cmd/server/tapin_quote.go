@@ -73,7 +73,11 @@ func tapinQuoteErrorBody(err error) string {
 	if errors.As(err, &qe) {
 		msg = qe.Message
 	}
-	body, _ := json.Marshal(map[string]interface{}{"error": msg, "tapinError": true})
+	data := map[string]any{"error": msg, "tapinError": true}
+	if msg == tapinMsgDestUnmapped {
+		data["code"] = "shipping_destination_unmapped"
+	}
+	body, _ := json.Marshal(data)
 	return string(body)
 }
 

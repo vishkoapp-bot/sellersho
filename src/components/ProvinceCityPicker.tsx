@@ -17,13 +17,22 @@ export const toLatinDigits = (value: string): string =>
 // Live eo(): Arabic Yeh/Kaf -> Persian, tabs stripped, trimmed.
 export const normalizeGeoName = (value: string): string =>
   (value || '')
-    .replace(/ي/g, 'ی')
+    .replace(/[يى]/g, 'ی')
     .replace(/ك/g, 'ک')
     .replace(/\t/g, '')
     .trim();
 
-// Live td(): city keys drop any "-suffix" before matching.
-const cityKey = (value: string): string => normalizeGeoName(value).split('-')[0].trim();
+const geoKey = (value: string) => normalizeGeoName(value).replace(/[\s\u200c]/g, '');
+
+function matchedLocation(items: GeoItem[] | null, value: string, legacy = false) {
+  const key = geoKey(value);
+  if (!items || !key) return;
+  const exact = items.filter(item => geoKey(item.name) === key);
+  if (exact.length || !legacy) return exact.length === 1 ? exact[0] : undefined;
+  // Older addresses saved only the part before the first hyphen.
+  const short = items.filter(item => geoKey(item.name).split('-')[0] === key);
+  return short.length === 1 ? short[0] : undefined;
+}
 
 export interface GeoItem {
   code: unknown;
@@ -87,7 +96,7 @@ export const ProvinceCityPicker: React.FC<ProvinceCityPickerProps> = ({
   const [provinces, setProvinces] = useState<GeoItem[] | null>(null);
   const [cityList, setCityList] = useState<{ province: GeoItem; cities: GeoItem[] } | null>(null);
   const hasProvinces = !!provinces?.length;
-  const matchedProvince = provinces?.find(item => normalizeGeoName(item.name) === normalizeGeoName(province));
+  const matchedProvince = matchedLocation(provinces, province);
   const cities = matchedProvince && cityList?.province === matchedProvince ? cityList.cities : null;
 
   useEffect(() => {
@@ -118,7 +127,7 @@ export const ProvinceCityPicker: React.FC<ProvinceCityPickerProps> = ({
     return () => request.abort();
   }, [matchedProvince]);
 
-  const matchedCity = cities?.find(item => cityKey(item.name) === cityKey(city));
+  const matchedCity = matchedLocation(cities, city, true);
 
   const handleProvinceSelect = (e: React.ChangeEvent<HTMLSelectElement>) => {
     const value = e.target.value;
@@ -143,15 +152,14 @@ export const ProvinceCityPicker: React.FC<ProvinceCityPickerProps> = ({
     }
     const node = (cities || []).find((item) => JSON.stringify(item.code) === value);
     if (node) {
-      onCityChange(cityKey(node.name));
+      onCityChange(normalizeGeoName(node.name));
       onCityNodeChange?.(node);
     }
   };
 
-  // Live dC: the province is a free-text input when there is no dataset,
-  // or when the current text matches no dataset node.
+  // A stale saved address must still let the buyer select a valid location.
   const provinceControl =
-    !hasProvinces || (province !== '' && !matchedProvince) ? (
+    !hasProvinces ? (
       <input
         id={provinceId} required={required}
         type="text"
@@ -171,7 +179,7 @@ export const ProvinceCityPicker: React.FC<ProvinceCityPickerProps> = ({
         className={inputClassName}
         style={inputStyle}
       >
-        <option value="">استان</option>
+        <option value="">{province && !matchedProvince ? 'استان را دوباره انتخاب کنید' : 'استان'}</option>
         {(provinces || []).map((item) => (
           <option key={JSON.stringify(item.code)} value={JSON.stringify(item.code)}>
             {normalizeGeoName(item.name)}
@@ -197,7 +205,7 @@ export const ProvinceCityPicker: React.FC<ProvinceCityPickerProps> = ({
             <option value="">در حال بارگذاری شهرها…</option>
           </select>
         );
-      } else if (!cities.length || (city !== '' && !matchedCity)) {
+      } else if (!cities.length) {
         cityControl = (
           <input
             id={cityId} required={required}
@@ -220,16 +228,16 @@ export const ProvinceCityPicker: React.FC<ProvinceCityPickerProps> = ({
             className={inputClassName}
             style={inputStyle}
           >
-            <option value="">شهر *</option>
+            <option value="">{city && !matchedCity ? 'شهر را دوباره انتخاب کنید' : 'شهر *'}</option>
             {(cities || []).map((item) => (
               <option key={JSON.stringify(item.code)} value={JSON.stringify(item.code)}>
-                {cityKey(item.name)}
+                {normalizeGeoName(item.name)}
               </option>
             ))}
           </select>
         );
       }
-    } else if (province === '') {
+    } else {
       cityControl = (
         <select
           id={cityId} required={required}
@@ -242,19 +250,6 @@ export const ProvinceCityPicker: React.FC<ProvinceCityPickerProps> = ({
         >
           <option value="">اول استان را انتخاب کنید</option>
         </select>
-      );
-    } else {
-      cityControl = (
-        <input
-          id={cityId} required={required}
-          type="text"
-          aria-label="شهر"
-          placeholder="شهر *"
-          value={city}
-          onChange={(e) => onCityChange(e.target.value)}
-          className={inputClassName}
-          style={inputStyle}
-        />
       );
     }
   } else {

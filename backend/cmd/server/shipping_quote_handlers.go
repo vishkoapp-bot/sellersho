@@ -493,7 +493,7 @@ func handleShippingQuote(w http.ResponseWriter, r *http.Request, ctx context.Con
 }, supplierRepo *repository.SupplierRepository, db *sql.DB) {
 	w.Header().Set("Content-Type", "application/json")
 	if catalogRepo == nil || db == nil {
-		http.Error(w, `{"error":"shipping_unavailable"}`, http.StatusServiceUnavailable)
+		t01WriteJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "shipping_unavailable"})
 		return
 	}
 	if r.Method != http.MethodPost {
@@ -505,40 +505,40 @@ func handleShippingQuote(w http.ResponseWriter, r *http.Request, ctx context.Con
 		Destination *shippingQuoteDestination `json:"destination"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || len(req.Items) == 0 {
-		http.Error(w, `{"error":"invalid shipping quote"}`, http.StatusBadRequest)
+		t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid shipping quote"})
 		return
 	}
 	// Live requires a complete destination for a quote; an incomplete
 	// one is shipping_address_required, not a quote for a guessed zone.
 	if req.Destination == nil || strings.TrimSpace(req.Destination.Province) == "" ||
 		strings.TrimSpace(req.Destination.City) == "" || strings.TrimSpace(req.Destination.Address) == "" {
-		http.Error(w, `{"error":"shipping_address_required"}`, http.StatusBadRequest)
+		t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "shipping_address_required"})
 		return
 	}
 	rates, err := loadShippingRates(ctx, db)
 	if err != nil {
-		http.Error(w, `{"error":"shipping_unavailable"}`, http.StatusServiceUnavailable)
+		t01WriteJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "shipping_unavailable"})
 		return
 	}
 	lines, err := resolveQuoteLines(ctx, catalogRepo, supplierRepo, req.Items)
 	if err == errShippingMethodsUnavailable {
-		http.Error(w, `{"error":"shipping_unavailable"}`, http.StatusServiceUnavailable)
+		t01WriteJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "shipping_unavailable"})
 		return
 	}
 	if err != nil {
-		http.Error(w, `{"error":"invalid shipping quote"}`, http.StatusBadRequest)
+		t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid shipping quote"})
 		return
 	}
 	lines, err = resolveQuoteOrigins(ctx, db, lines)
 	if err != nil {
-		http.Error(w, `{"error":"inventory_origin_unavailable"}`, http.StatusConflict)
+		t01WriteJSON(w, http.StatusConflict, map[string]string{"error": "inventory_origin_unavailable"})
 		return
 	}
 	applyQuoteVariantPhysicals(ctx, supplierRepo, lines)
 	sortQuoteLines(lines)
 	quote := computeShippingQuote(lines, rates, quoteDestinationKey(*req.Destination))
 	if quote.PricingError != nil {
-		http.Error(w, `{"error":"shipping_amount_out_of_range"}`, http.StatusBadRequest)
+		t01WriteJSON(w, http.StatusBadRequest, map[string]string{"error": "shipping_amount_out_of_range"})
 		return
 	}
 	// Every pickup needs a live Tapin fare. Never return the intermediate
@@ -547,7 +547,7 @@ func handleShippingQuote(w http.ResponseWriter, r *http.Request, ctx context.Con
 		if writeDependencyOverload(w, err) {
 			return
 		}
-		http.Error(w, tapinQuoteErrorBody(err), http.StatusBadRequest)
+		t01WriteJSON(w, http.StatusBadRequest, json.RawMessage(tapinQuoteErrorBody(err)))
 		return
 	}
 	json.NewEncoder(w).Encode(map[string]interface{}{

@@ -74,6 +74,13 @@ const products = Array.from({ length: 24 }, (_, index) => ({
   isActive: true,
   image: '/templates/fashion/knitwear.webp',
 } as ProductDto));
+const tapinCheckout = routeParams.has('tapin-checkout');
+if (tapinCheckout) {
+  Object.assign(products[0], {
+    id: 'p-tapin', title: 'رژ لب جامد این لی مدل Rebel Red شماره ۳۱۰',
+    price: 752400, originalPrice: 752400, stock: 111, image: '',
+  });
+}
 if (routeParams.has('product-links')) {
   Object.assign(products[0], { spnNumber: 10000001, slug: 'product-1793551139824' });
 }
@@ -137,7 +144,7 @@ if (routeParams.has('legacy-parent')) {
     },
   });
 }
-const central = { id: 'fixture-central', slug: 'central', name: 'فروشگاه مرکزی', ownerType: 'central' as const };
+const central = { id: tapinCheckout ? 'store-central' : 'fixture-central', slug: 'central', name: 'فروشگاه مرکزی', ownerType: 'central' as const };
 const seller = {
   id: 'fixture-store', slug: 'batch-eight-store', name: 'فروشگاه نمونه', ownerType: 'dropshipper',
   referralCode: 'DRUP-7D309C21',
@@ -673,6 +680,11 @@ let storeResultReady = false;
 window.fetch = async (input, init) => {
   const url = String(input);
   if (!url.includes('/api/')) return nativeFetch(input, init);
+  if (tapinCheckout && (/^\/api\/v1\/(geo\/|customer\/addresses|shipping\/quote)/.test(url) ||
+      (url === '/api/v1/orders' && init?.method === 'POST'))) {
+    const result = await (window as any).checkoutTestRequest(url, init?.method ?? 'GET', init?.body);
+    return new Response(result.body, { status: result.status, headers: { 'content-type': result.type } });
+  }
   if (routeParams.has('live-store-result') && new URL(url, location.href).pathname === '/api/v1/seller/notifications') {
     if (new URL(url, location.href).searchParams.has('after')) storeResultReady = true;
     return Response.json({ unreadCount: Number(storeResultReady), notifications: storeResultReady ? [{
@@ -896,7 +908,7 @@ window.fetch = async (input, init) => {
   return Response.json(body);
 };
 
-shippingApi.quote = async () => ({
+if (!tapinCheckout) shippingApi.quote = async () => ({
   success: true,
   quoteId: 'fixture-quote',
   totalShipping: fixture.shipping,

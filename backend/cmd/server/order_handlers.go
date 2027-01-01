@@ -908,7 +908,7 @@ func handleCreateOrder(
 			if writeDependencyOverload(w, terr) {
 				return
 			}
-			http.Error(w, tapinQuoteErrorBody(terr), http.StatusBadRequest)
+			t01WriteJSON(w, http.StatusBadRequest, json.RawMessage(tapinQuoteErrorBody(terr)))
 			return
 		}
 		byPickup := make(map[string]shippingQuoteLine)

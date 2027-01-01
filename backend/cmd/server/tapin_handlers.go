@@ -303,6 +303,13 @@ func submitPickupViaTapin(ctx context.Context, supplierID, orderID, shipmentID, 
 	if state == nil {
 		return tapinOutcome(http.StatusNotFound, map[string]interface{}{"error": "Shipment not found"})
 	}
+	// Reject ineligible orders before registering with a carrier. The local
+	// transaction also checks this, but only after a tracking number exists.
+	if order.PaymentStatus != "paid" || order.Status == "cancelled" {
+		return tapinOutcome(http.StatusConflict, map[string]interface{}{
+			"error": "برای سفارش پرداخت‌نشده یا لغوشده امکان ثبت مرسوله وجود ندارد.",
+		})
+	}
 	if state.TrackingNumber != "" && strings.HasPrefix(state.Carrier, "tapin-") {
 		return tapinOutcome(http.StatusConflict, map[string]interface{}{
 			"error": "این مرسوله قبلاً با تاپین ثبت شده است.",

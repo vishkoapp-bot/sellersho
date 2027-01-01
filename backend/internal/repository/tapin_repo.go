@@ -506,28 +506,67 @@ func (r *TapinRepository) ResolveDestinationGeo(ctx context.Context, provinceNam
 	if uerr := json.Unmarshal(payload, &nodes); uerr != nil {
 		return 0, 0, false, nil
 	}
-	provinceName = strings.TrimSpace(provinceName)
-	cityName = strings.TrimSpace(cityName)
-	for _, node := range nodes {
-		if geoNodeName(node.Title, node.Name) != provinceName {
-			continue
-		}
-		pid, pok := geoCodeInt(node.Code)
-		if !pok {
-			return 0, 0, false, nil
-		}
-		for _, city := range node.Cities {
-			if geoNodeName(city.Title, city.Name) == cityName {
-				cid, cok := geoCodeInt(city.Code)
-				if !cok {
-					return 0, 0, false, nil
-				}
-				return pid, cid, true, nil
-			}
-		}
+	return matchTapinDestination(nodes, provinceName, cityName)
+}
+
+// The checkout picker displays Persian letters, while the Tapin snapshot
+// mixes Persian and Arabic forms. Preserve suffixes: they distinguish cities.
+var tapinGeoLetters = strings.NewReplacer("ي", "ی", "ى", "ی", "ك", "ک", "\u200c", " ")
+
+func tapinGeoKey(name string) string {
+	return strings.Join(strings.Fields(tapinGeoLetters.Replace(name)), "")
+}
+
+func matchTapinDestination(nodes []geoTreeNode, province, city string) (int, int, bool, error) {
+	province, city = tapinGeoKey(province), tapinGeoKey(city)
+	if province == "" || city == "" {
 		return 0, 0, false, nil
 	}
-	return 0, 0, false, nil
+	var match *geoTreeNode
+	for i := range nodes {
+		if tapinGeoKey(geoNodeName(nodes[i].Title, nodes[i].Name)) != province {
+			continue
+		}
+		if match != nil {
+			return 0, 0, false, nil
+		}
+		match = &nodes[i]
+	}
+	if match == nil {
+		return 0, 0, false, nil
+	}
+	pid, ok := geoCodeInt(match.Code)
+	if !ok || pid <= 0 {
+		return 0, 0, false, nil
+	}
+	// Older saved addresses dropped everything after the first hyphen.
+	// Use a short name only when unique within the selected province.
+	var exact, legacy *geoTreeCityNode
+	var ambiguous bool
+	for i := range match.Cities {
+		c := &match.Cities[i]
+		name := tapinGeoKey(geoNodeName(c.Title, c.Name))
+		if name == city {
+			if exact != nil {
+				return 0, 0, false, nil
+			}
+			exact = c
+		} else if prefix, _, suffix := strings.Cut(name, "-"); suffix && prefix == city {
+			ambiguous = legacy != nil
+			legacy = c
+		}
+	}
+	if exact == nil && !ambiguous {
+		exact = legacy
+	}
+	if exact == nil {
+		return 0, 0, false, nil
+	}
+	cid, ok := geoCodeInt(exact.Code)
+	if !ok || cid <= 0 {
+		return 0, 0, false, nil
+	}
+	return pid, cid, true, nil
 }
 
 // --- Shipment registration state -----------------------------------

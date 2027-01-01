@@ -120,6 +120,31 @@
     }
 }
 
+# Exact host takes precedence over tenant forwarding. The socket exists only
+# when the separately authenticated monitoring gateway is running.
+https://monitoring.sellersho.com {
+    tls {
+        issuer acme
+    }
+    header {
+        Strict-Transport-Security "max-age=31536000"
+        X-Content-Type-Options nosniff
+        Referrer-Policy no-referrer
+        X-Robots-Tag "noindex, nofollow"
+        Cache-Control "private, no-store"
+    }
+    route {
+        @private path /metrics/* /metrics /internal/* /debug/* /api/health /api/admin/* /api/snapshots*
+        respond @private 404
+        reverse_proxy unix//run/monitoring/gateway.sock {
+            transport http {
+                dial_timeout 2s
+                response_header_timeout 30s
+            }
+        }
+    }
+}
+
 :443 {
     tls {
         on_demand

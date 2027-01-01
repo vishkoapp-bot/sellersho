@@ -1,6 +1,37 @@
 # OBS-01 infrastructure checkpoint
 
-## Open the private dashboard
+## Monitoring hostname release plan
+
+The target is [Sellersho monitoring](https://monitoring.sellersho.com/d/sellersho-capacity/sellersho-correctness-and-capacity).
+This is an infrastructure change. Ordinary rolling releases remain blocked.
+Before approval, verify control of the existing sellersho.com DNS zone,
+reserve the monitoring name exclusively for operations, check Grafana
+security updates, and rehearse the exact candidate on disposable Compose.
+Run `python scripts/rehearse_monitoring.py` with the local Caddy image matching
+the edge version. This exercises the isolated gateway with a local CA and
+fake upstream. Also test real Grafana login, the provisioned dashboard,
+Prometheus, commerce traffic and rollback before scheduling maintenance.
+
+After explicit release and maintenance approval, provision a separate random
+gateway password in the operator password manager. On the server use Caddy
+hash-password with bcrypt cost 10 via stdin. Write only the single line
+`viewer <bcrypt-hash>` to /opt/drup/monitoring-auth (root, mode 0600). Keep
+the Grafana credentials separate. The gateway strips HTTP Basic credentials
+before forwarding to Grafana's login form. Keep both raw listeners on loopback.
+Add only an A record for monitoring pointing at 185.129.117.9 in the existing
+zone, without CDN caching. Check for conflicting IPv6 and CNAME records.
+Use deploy.ps1 with the separately approved maintenance window. Verify the
+certificate, HTTP redirect, unauthenticated 401, blocked metrics path, primary
+site, release identity and health with read-only probes.
+
+On failure remove only the newly added record, stop the monitoring gateway
+to close the route immediately even for cached DNS, and use the approved
+release recovery plan. Verify the prior edge and collector configuration,
+Grafana login settings and dashboard separately. The standard application
+rollback does not recreate the collectors. Preserve Grafana and Prometheus
+data volumes and all application writes.
+
+## Private access before the hostname release
 
 Run `ssh -N -L 127.0.0.1:13000:127.0.0.1:3000 sellersho-newserver`
 and open [Sellersho correctness and capacity](http://127.0.0.1:13000/d/sellersho-capacity/sellersho-correctness-and-capacity).

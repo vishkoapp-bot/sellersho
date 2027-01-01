@@ -637,6 +637,15 @@ for key in ('BALE_BOT_USERNAME', 'BALE_BOT_TOKEN', 'BALE_PROVIDER_TOKEN'):
 # Load the campaign receipt pattern from the server's .env on each release.
 runtime_env.pop('IPPANEL_CAMPAIGN_CONTACT_PATTERN_CODE', None)
 primary_host, primary_host_overridden = configured_primary_host(runtime_env)
+monitoring_release = not rolling and ssl and primary_host == 'sellersho.com'
+if monitoring_release:
+    # Never ship credentials or let the gateway import arbitrary directives.
+    # Reject before replacing any service, including when the secret is absent.
+    auth = root / 'monitoring-auth'
+    if (auth.is_symlink() or not auth.is_file() or auth.stat().st_mode & 0o077
+            or auth.stat().st_uid != 0 or auth.stat().st_size > 128
+            or not re.fullmatch(rb'viewer \$2[aby]\$1[0-4]\$[./A-Za-z0-9]{53}\n?', auth.read_bytes())):
+        raise RuntimeError('Require root-only monitoring-auth with one viewer bcrypt entry')
 if rolling:
     bridge = RollingBridge(run, inspect, root, previous_edge[0], active_revision, primary_host)
     if plan:
@@ -1364,13 +1373,16 @@ def deploy_observability():
     with urllib.request.urlopen(OBSERVABILITY_GRAFANA_URL + '/api/health', timeout=5) as response:
         if json.load(response).get('database') != 'ok':
             raise RuntimeError('Grafana health check failed')
+    if monitoring_release:
+        compose_observability('up', '-d', '--no-deps', '--force-recreate',
+                              '--wait', '--wait-timeout', '75', 'monitoring-gateway')
     status = {'ok': True, 'targets_up': targets_up, 'rules_loaded': rules_loaded,
               'nginx_up': nginx_up, 'sellersho_http_active': sellersho_value,
               'checked_at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}
     (root / '.observability-status.json').write_text(json.dumps(status) + '\n')
     print('Observability stack up and scraping: Prometheus '
           f'{OBSERVABILITY_PROMETHEUS_URL}, Grafana {OBSERVABILITY_GRAFANA_URL} '
-          f'(loopback only, SSH tunnel); targets up per job: {targets_up}; '
+          f'(loopback upstream); targets up per job: {targets_up}; '
           f'alert rules loaded: {rules_loaded}', flush=True)
 
 

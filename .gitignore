@@ -76,3 +76,4 @@ rollback.sql
 *.bak.*
 backend/server
 releases/
+/monitoring-auth

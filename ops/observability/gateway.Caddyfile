@@ -1,0 +1,26 @@
+{
+	admin off
+	persist_config off
+	auto_https off
+}
+
+:80 {
+	bind unix//run/monitoring/gateway.sock
+	route {
+		basic_auth {
+			import /run/secrets/monitoring-auth
+		}
+		redir / /d/sellersho-capacity/sellersho-correctness-and-capacity 302
+		reverse_proxy 127.0.0.1:3000 {
+			header_up -Authorization
+			header_up -X-WEBAUTH-USER
+			header_up Host monitoring.sellersho.com
+			header_up X-Forwarded-Proto https
+			header_up X-Forwarded-Host monitoring.sellersho.com
+			transport http {
+				dial_timeout 2s
+				response_header_timeout 25s
+			}
+		}
+	}
+}

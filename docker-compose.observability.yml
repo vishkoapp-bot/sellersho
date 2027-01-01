@@ -110,6 +110,15 @@ services:
       GF_SERVER_HTTP_ADDR: "127.0.0.1"
       GF_SERVER_HTTP_PORT: "3000"
       GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_SERVER_DOMAIN: monitoring.sellersho.com
+      GF_SERVER_ROOT_URL: https://monitoring.sellersho.com/
+      GF_SECURITY_COOKIE_SECURE: "true"
+      GF_SECURITY_COOKIE_SAMESITE: strict
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_AUTH_BASIC_ENABLED: "false"
+      GF_AUTH_PROXY_ENABLED: "false"
+      GF_SNAPSHOTS_EXTERNAL_ENABLED: "false"
+      GF_METRICS_ENABLED: "false"
       # COLLECTOR-DEPLOY PRECONDITION: set GRAFANA_ADMIN_PASSWORD in
       # /opt/drup/.env (mode 0600, server-only) before the first deploy
       # that includes this stack; compose config fails fast with this
@@ -126,6 +135,37 @@ services:
       - grafana_data:/var/lib/grafana
     depends_on:
       - prometheus
+
+  monitoring-gateway:
+    image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    network_mode: host
+    command: ["caddy", "run", "--config", "/etc/caddy/Caddyfile"]
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    cpus: "0.20"
+    mem_limit: 96m
+    pids_limit: 96
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "2"
+    volumes:
+      - monitoring_socket:/run/monitoring
+      - ./ops/observability/gateway.Caddyfile:/etc/caddy/Caddyfile:ro
+      - type: bind
+        source: ./monitoring-auth
+        target: /run/secrets/monitoring-auth
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD-SHELL", "test \"$$(curl -so /dev/null -w '%{http_code}' --unix-socket /run/monitoring/gateway.sock http://monitoring.sellersho.com/)\" = 401"]
+      interval: 30s
+      timeout: 4s
+      retries: 3
 
   node-exporter:
     # REL-02: digest pin added to the existing version pin (same
@@ -203,5 +243,6 @@ services:
       - frontend
 
 volumes:
+  monitoring_socket:
   prometheus_data:
   grafana_data:

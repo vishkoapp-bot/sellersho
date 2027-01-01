@@ -57,6 +57,7 @@ services:
       - ./Caddy.json:/etc/caddy/Caddy.json:ro
       - caddy_data:/data
       - caddy_config:/config
+      - monitoring_socket:/run/monitoring:ro
     # REL-02: health-gated — the edge only starts once frontend and
     # backend are live, instead of serving 502s until they listen.
     depends_on:
@@ -67,3 +68,4 @@ services:
 volumes:
   caddy_data:
   caddy_config:
+  monitoring_socket:

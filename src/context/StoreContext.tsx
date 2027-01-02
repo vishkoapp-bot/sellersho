@@ -85,7 +85,7 @@ const INITIAL_PREMADE_WIDGETS: PreMadeWidget[] = [
   {
     id: 'WGT-01',
     title: 'اسلایدر تخفیف‌های داغ روز (Hot Deals)',
-    previewImageUrl: 'https://web-cdn.snapp.ir/fintech-marketing/ecommerce/products/bag-1.png',
+    previewImageUrl: '/catalog-icons/shopping-bag.svg',
     type: 'seller_deals',
     description: 'نمایش ۶ کالای پرفروش با برچسب درصد تخفیف قرمز و شمارش معکوس',
     targetNicheIds: ['niche-leather', 'niche-gold', 'niche-beauty'],

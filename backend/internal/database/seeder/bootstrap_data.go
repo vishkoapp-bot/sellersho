@@ -65,11 +65,11 @@ func DefaultBootstrapSettings() PlatformSettingsBootstrap {
 // DefaultBootstrapCategories returns official core categories
 func DefaultBootstrapCategories() []CategoryBootstrap {
 	return []CategoryBootstrap{
-		{ID: "cat-digital", Title: "کالای دیجیتال", Slug: "digital", IconName: "Smartphone", Gradient: "from-blue-500 to-indigo-600", ImageURL: "https://web-cdn.snapp.ir/fintech-marketing/ecommerce/categories/digital.png"},
-		{ID: "cat-fashion", Title: "مد و پوشاک", Slug: "fashion", IconName: "Shirt", Gradient: "from-pink-500 to-rose-600", ImageURL: "https://web-cdn.snapp.ir/fintech-marketing/ecommerce/categories/fashion.png"},
-		{ID: "cat-beauty", Title: "زیبایی و سلامت", Slug: "beauty", IconName: "Sparkles", Gradient: "from-purple-500 to-violet-600", ImageURL: "https://web-cdn.snapp.ir/fintech-marketing/ecommerce/categories/beauty.png"},
-		{ID: "cat-appliances", Title: "لوازم خانگی", Slug: "appliances", IconName: "Home", Gradient: "from-amber-500 to-orange-600", ImageURL: "https://web-cdn.snapp.ir/fintech-marketing/ecommerce/categories/appliances.png"},
-		{ID: "cat-gold", Title: "طلا و زیورآلات", Slug: "gold", IconName: "Coins", Gradient: "from-yellow-400 to-amber-500", ImageURL: "https://web-cdn.snapp.ir/fintech-marketing/ecommerce/categories/gold.png"},
+		{ID: "cat-digital", Title: "کالای دیجیتال", Slug: "digital", IconName: "Smartphone", Gradient: "from-blue-500 to-indigo-600", ImageURL: "/catalog-icons/smartphone.svg"},
+		{ID: "cat-fashion", Title: "مد و پوشاک", Slug: "fashion", IconName: "Shirt", Gradient: "from-pink-500 to-rose-600", ImageURL: "/catalog-icons/shirt.svg"},
+		{ID: "cat-beauty", Title: "زیبایی و سلامت", Slug: "beauty", IconName: "Sparkles", Gradient: "from-purple-500 to-violet-600", ImageURL: "/catalog-icons/sparkles.svg"},
+		{ID: "cat-appliances", Title: "لوازم خانگی", Slug: "appliances", IconName: "Home", Gradient: "from-amber-500 to-orange-600", ImageURL: "/catalog-icons/tv.svg"},
+		{ID: "cat-gold", Title: "طلا و زیورآلات", Slug: "gold", IconName: "Coins", Gradient: "from-yellow-400 to-amber-500", ImageURL: "/catalog-icons/gem.svg"},
 	}
 }
 

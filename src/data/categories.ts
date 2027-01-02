@@ -8,7 +8,7 @@ export const mockCategories: Category[] = [
     iconName: 'Shirt',
     count: 3820,
     gradient: 'from-rose-50 to-pink-50',
-    image: 'https://web-cdn.snapp.ir/fintech/pay-later/ecommerce/category/home-icons/cloth.png',
+    image: '/catalog-icons/shirt.svg',
   },
   {
     id: 'beauty',
@@ -17,7 +17,7 @@ export const mockCategories: Category[] = [
     iconName: 'Sparkles',
     count: 1980,
     gradient: 'from-purple-50 to-pink-50',
-    image: 'https://web-cdn.snapppay.ir/fms-shopping/categories/beauty.png',
+    image: '/catalog-icons/sparkles.svg',
   },
   {
     id: 'digital',
@@ -26,7 +26,7 @@ export const mockCategories: Category[] = [
     iconName: 'Smartphone',
     count: 2450,
     gradient: 'from-blue-50 to-indigo-50',
-    image: 'https://web-cdn.snapppay.ir/fms-shopping/categories/digital.png',
+    image: '/catalog-icons/smartphone.svg',
   },
   {
     id: 'appliances',
@@ -35,7 +35,7 @@ export const mockCategories: Category[] = [
     iconName: 'Tv',
     count: 1420,
     gradient: 'from-cyan-50 to-blue-50',
-    image: 'https://web-cdn.snapp.ir/fintech/pay-later/ecommerce/category/home-icons/home-appliances.png',
+    image: '/catalog-icons/tv.svg',
   },
   {
     id: 'gold',
@@ -44,7 +44,7 @@ export const mockCategories: Category[] = [
     iconName: 'Gem',
     count: 850,
     gradient: 'from-amber-50 to-yellow-50',
-    image: 'https://web-cdn.snapp.ir/fintech/pay-later/ecommerce/category/home-icons/jewelry.png',
+    image: '/catalog-icons/gem.svg',
   },
   {
     id: 'travel',
@@ -53,7 +53,7 @@ export const mockCategories: Category[] = [
     iconName: 'Compass',
     count: 960,
     gradient: 'from-emerald-50 to-teal-50',
-    image: 'https://web-cdn.snapp.ir/fintech/pay-later/ecommerce/category/home-icons/travel.png',
+    image: '/catalog-icons/compass.svg',
   },
   {
     id: 'market',
@@ -62,7 +62,7 @@ export const mockCategories: Category[] = [
     iconName: 'ShoppingBag',
     count: 5300,
     gradient: 'from-lime-50 to-green-50',
-    image: 'https://web-cdn.snapp.ir/fintech/pay-later/ecommerce/category/home-icons/market.png',
+    image: '/catalog-icons/shopping-bag.svg',
   },
   {
     id: 'mobile',
@@ -71,7 +71,7 @@ export const mockCategories: Category[] = [
     iconName: 'Smartphone',
     count: 1100,
     gradient: 'from-orange-50 to-red-50',
-    image: 'https://web-cdn.snapp.ir/fintech/pay-later/ecommerce/category/home-icons/mobile.png',
+    image: '/catalog-icons/smartphone.svg',
   },
   {
     id: 'insurance',
@@ -80,7 +80,7 @@ export const mockCategories: Category[] = [
     iconName: 'Shield',
     count: 420,
     gradient: 'from-sky-50 to-blue-50',
-    image: 'https://web-cdn.snapp.ir/fintech/pay-later/ecommerce/category/home-icons/insurance.png',
+    image: '/catalog-icons/shield.svg',
   },
   {
     id: 'sport',
@@ -89,7 +89,7 @@ export const mockCategories: Category[] = [
     iconName: 'Activity',
     count: 890,
     gradient: 'from-teal-50 to-cyan-50',
-    image: 'https://web-cdn.snapp.ir/fintech/pay-later/ecommerce/category/home-icons/sport.png',
+    image: '/catalog-icons/activity.svg',
   },
   {
     id: 'tools',
@@ -98,7 +98,7 @@ export const mockCategories: Category[] = [
     iconName: 'Wrench',
     count: 670,
     gradient: 'from-zinc-50 to-slate-50',
-    image: 'https://web-cdn.snapp.ir/fintech/pay-later/ecommerce/category/home-icons/tools.png',
+    image: '/catalog-icons/wrench.svg',
   },
   {
     id: 'accessory',
@@ -107,7 +107,7 @@ export const mockCategories: Category[] = [
     iconName: 'Watch',
     count: 1250,
     gradient: 'from-violet-50 to-purple-50',
-    image: 'https://web-cdn.snapp.ir/fintech/pay-later/ecommerce/category/home-icons/accessory.png',
+    image: '/catalog-icons/watch.svg',
   },
   {
     id: 'home',
@@ -116,7 +116,7 @@ export const mockCategories: Category[] = [
     iconName: 'Home',
     count: 2100,
     gradient: 'from-amber-50 to-orange-50',
-    image: 'https://web-cdn.snapp.ir/fintech/pay-later/ecommerce/category/home-icons/home.png',
+    image: '/catalog-icons/home.svg',
   },
   {
     id: 'health',
@@ -125,7 +125,7 @@ export const mockCategories: Category[] = [
     iconName: 'HeartPulse',
     count: 940,
     gradient: 'from-red-50 to-rose-50',
-    image: 'https://web-cdn.snapppay.ir/fms-shopping/categories/health.png',
+    image: '/catalog-icons/heart-pulse.svg',
   },
   {
     id: 'pet',
@@ -134,7 +134,7 @@ export const mockCategories: Category[] = [
     iconName: 'PawPrint',
     count: 620,
     gradient: 'from-orange-50 to-amber-50',
-    image: 'https://web-cdn.snapp.ir/fintech/pay-later/ecommerce/category/home-icons/pet.png',
+    image: '/catalog-icons/paw-print.svg',
   },
   {
     id: 'entertainment',
@@ -143,7 +143,7 @@ export const mockCategories: Category[] = [
     iconName: 'Gamepad2',
     count: 780,
     gradient: 'from-purple-50 to-indigo-50',
-    image: 'https://web-cdn.snapp.ir/fintech/pay-later/ecommerce/category/home-icons/entertaiment-2.png',
+    image: '/catalog-icons/gamepad2.svg',
   },
   {
     id: 'culture',
@@ -152,7 +152,7 @@ export const mockCategories: Category[] = [
     iconName: 'BookOpen',
     count: 1450,
     gradient: 'from-amber-50 to-yellow-50',
-    image: 'https://web-cdn.snapp.ir/fintech/pay-later/ecommerce/category/home-icons/culture-2.png',
+    image: '/catalog-icons/book-open.svg',
   },
   {
     id: 'kids',
@@ -161,7 +161,7 @@ export const mockCategories: Category[] = [
     iconName: 'Baby',
     count: 1320,
     gradient: 'from-pink-50 to-rose-50',
-    image: 'https://web-cdn.snapp.ir/fintech/pay-later/ecommerce/category/home-icons/kids.png',
+    image: '/catalog-icons/baby.svg',
   },
   {
     id: 'education',
@@ -170,7 +170,7 @@ export const mockCategories: Category[] = [
     iconName: 'GraduationCap',
     count: 510,
     gradient: 'from-indigo-50 to-blue-50',
-    image: 'https://web-cdn.snapp.ir/fintech/pay-later/ecommerce/category/home-icons/education.png',
+    image: '/catalog-icons/graduation-cap.svg',
   },
 ];
 

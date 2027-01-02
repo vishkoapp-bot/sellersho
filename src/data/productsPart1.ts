@@ -18,8 +18,8 @@ export const productsPart1: Product[] = [
     reviewsCount: 128,
     salesCount: 340,
     stock: 14,
-    image: 'https://web-cdn.snapp.ir/fintech-marketing/Campaign/Daily_Weekly_Routine%20/mio-gold_1489.png',
-    images: ['https://web-cdn.snapp.ir/fintech-marketing/Campaign/Daily_Weekly_Routine%20/mio-gold_1489.png'],
+    image: '/catalog-icons/gem.svg',
+    images: ['/catalog-icons/gem.svg'],
     specs: {
       'عیار طلا': '۱۸ عیار استاندارد (۷۵۰)',
       'وزن تقریبی': '۰.۹۲ گرم',
@@ -50,8 +50,8 @@ export const productsPart1: Product[] = [
     reviewsCount: 312,
     salesCount: 890,
     stock: 45,
-    image: 'https://web-cdn.snapp.ir/fintech-marketing/Campaign/Daily_Weekly_Routine%20/master-kala_0793.png',
-    images: ['https://web-cdn.snapp.ir/fintech-marketing/Campaign/Daily_Weekly_Routine%20/master-kala_0793.png'],
+    image: '/catalog-icons/watch.svg',
+    images: ['/catalog-icons/watch.svg'],
     specs: {
       'صفحه نمایش': '۲.۰۲ اینچ AMOLED نرخ نوسازی ۶۰ هرتز',
       'عمر باتری': 'تا ۵ روز شارژدهی مداوم',
@@ -81,8 +81,8 @@ export const productsPart1: Product[] = [
     reviewsCount: 84,
     salesCount: 160,
     stock: 9,
-    image: 'https://web-cdn.snapp.ir/fintech-marketing/Campaign/Daily_Weekly_Routine%20/diba-gold_0191.png',
-    images: ['https://web-cdn.snapp.ir/fintech-marketing/Campaign/Daily_Weekly_Routine%20/diba-gold_0191.png'],
+    image: '/catalog-icons/gem.svg',
+    images: ['/catalog-icons/gem.svg'],
     specs: {
       'عیار': '۱۸ عیار (۷۵۰)',
       'طرح': 'حلقه رینگ مدرن آینه‌ای',
@@ -111,8 +111,8 @@ export const productsPart1: Product[] = [
     reviewsCount: 194,
     salesCount: 520,
     stock: 28,
-    image: 'https://web-cdn.snapp.ir/fintech-marketing/Campaign/Daily_Weekly_Routine%20/aroose-irani_1062.png',
-    images: ['https://web-cdn.snapp.ir/fintech-marketing/Campaign/Daily_Weekly_Routine%20/aroose-irani_1062.png'],
+    image: '/catalog-icons/microwave.svg',
+    images: ['/catalog-icons/microwave.svg'],
     specs: {
       'ظرفیت': '۲۰ لیتر',
       'توان': '۷۰۰ وات با ۵ سطح قدرت',

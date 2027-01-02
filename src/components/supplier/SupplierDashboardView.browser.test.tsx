@@ -9,7 +9,7 @@ import { build as buildStyles } from 'vite';
 test('supplier sections, navigation history and daily workflows work on mobile and desktop', { timeout: 240000 }, async t => {
   let checkpoint = 'building dashboard styles';
   t.after(() => t.diagnostic(`Dashboard browser checkpoint: ${checkpoint}`));
-  const cssBuild = await buildStyles({ configFile: false, plugins: [tailwindcss()], logLevel: 'silent', build: { write: false, rollupOptions: { input: 'src/index.css' } } });
+  const cssBuild = await buildStyles({ configFile: false, plugins: [tailwindcss()], logLevel: 'silent', build: { write: false, rollupOptions: { input: 'scripts/fixtures/panels.css' } } });
   const assets = (Array.isArray(cssBuild) ? cssBuild : [cssBuild]).flatMap(result => 'output' in result ? result.output : [])
     .filter(asset => asset.type === 'asset');
   const css = assets.find(asset => asset.fileName.endsWith('.css'));

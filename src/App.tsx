@@ -36,7 +36,7 @@ const CustomerProfileView = lazy(() => import('./components/views/CustomerProfil
 const StaticPageView = lazy(() => import('./components/views/StaticPageView').then(module => ({ default: module.StaticPageView })));
 const partnerRoutes = () => import('./components/views/partnerRoutes');
 const PartnerEntry = lazy(() => import('./components/views/PartnerEntry'));
-const JoinView = lazy(() => partnerRoutes().then(module => ({ default: module.JoinView })));
+const JoinView = lazy(() => import('./components/views/JoinView').then(module => ({ default: module.JoinView })));
 const SupplierLandingView = lazy(() => partnerRoutes().then(module => ({ default: module.SupplierLandingView })));
 const DropshipperLandingView = lazy(() => partnerRoutes().then(module => ({ default: module.DropshipperLandingView })));
 const SellerStorefrontView = lazy(() => import('./components/storefront/SellerStorefrontView').then(module => ({ default: module.SellerStorefrontView })));
@@ -49,11 +49,17 @@ const CartDrawer = lazy(() => import('./components/CartDrawer').then(module => (
 const SellerOnboardingModal = lazy(() => import('./components/SellerOnboardingModal').then(module => ({ default: module.SellerOnboardingModal })));
 const OrderTrackingModal = lazy(() => import('./components/OrderTrackingModal').then(module => ({ default: module.OrderTrackingModal })));
 const AuthModal = lazy(() => import('./components/auth/AuthModal').then(module => ({ default: module.AuthModal })));
-const PanelsPreview = lazy(() => import('./components/PanelsPreview').then(module => ({ default: module.PanelsPreview })));
-const SellerDashboardView = lazy(() => import('./components/seller/SellerDashboardView').then(module => ({ default: module.SellerDashboardView })));
-const SupplierDashboardView = lazy(() => import('./components/supplier/SupplierDashboardView').then(module => ({ default: module.SupplierDashboardView })));
-const WarehouseDashboardView = lazy(() => import('./components/warehouse/WarehouseDashboardView').then(module => ({ default: module.WarehouseDashboardView })));
-const AdminDashboardView = lazy(() => import('./components/admin/AdminDashboardView').then(module => ({ default: module.AdminDashboardView })));
+
+async function withPanelStyles<T>(view: Promise<T>) {
+  const [module] = await Promise.all([view, import('./panels.css')]);
+  return module;
+}
+
+const PanelsPreview = lazy(() => withPanelStyles(import('./components/PanelsPreview')).then(module => ({ default: module.PanelsPreview })));
+const SellerDashboardView = lazy(() => withPanelStyles(import('./components/seller/SellerDashboardView')).then(module => ({ default: module.SellerDashboardView })));
+const SupplierDashboardView = lazy(() => withPanelStyles(import('./components/supplier/SupplierDashboardView')).then(module => ({ default: module.SupplierDashboardView })));
+const WarehouseDashboardView = lazy(() => withPanelStyles(import('./components/warehouse/WarehouseDashboardView')).then(module => ({ default: module.WarehouseDashboardView })));
+const AdminDashboardView = lazy(() => withPanelStyles(import('./components/admin/AdminDashboardView')).then(module => ({ default: module.AdminDashboardView })));
 
 function PanelLoading() {
   return <RouteLoading label="در حال بارگذاری پنل…" screen />;

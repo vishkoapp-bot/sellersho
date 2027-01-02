@@ -89,7 +89,8 @@ func (c *publicCatalogCache) put(key string, version int64, body []byte, until t
 // handlers still handle errors, status codes and authorization as usual.
 type catalogWriter struct {
 	http.ResponseWriter
-	body []byte
+	request *http.Request
+	body    []byte
 }
 
 func writeCatalogResponse(w http.ResponseWriter, v any, complete bool) {
@@ -100,7 +101,7 @@ func writeCatalogResponse(w http.ResponseWriter, v any, complete bool) {
 			return
 		}
 		capture.body = append(b, '\n')
-		_, _ = w.Write(capture.body)
+		writePublicCatalogBytes(w, capture.request, capture.body)
 		return
 	}
 	_ = json.NewEncoder(w).Encode(v)
@@ -133,7 +134,7 @@ func (c *publicCatalogCache) wrap(next http.HandlerFunc) http.HandlerFunc {
 					}
 				}
 				w.Header().Set("Content-Type", "application/json")
-				_, _ = w.Write(b)
+				writePublicCatalogBytes(w, r, b)
 				return
 			}
 			c.mu.Lock()
@@ -160,7 +161,7 @@ func (c *publicCatalogCache) wrap(next http.HandlerFunc) http.HandlerFunc {
 				close(done)
 				c.mu.Unlock()
 			}()
-			wrapped := &catalogWriter{ResponseWriter: w}
+			wrapped := &catalogWriter{ResponseWriter: w, request: r}
 			next(wrapped, r)
 			if len(wrapped.body) == 0 {
 				return

@@ -57,7 +57,7 @@ export function batch8Browser({
     });
     javascript = bundle.outputFiles[0].text;
     html = await readFile('scripts/fixtures/catalog/composed.html', 'utf8');
-    const stylesheets = ['/src/index.css', '/src/components/storefront/templates/fashion.css', ...extraStyles];
+    const stylesheets = ['/src/index.css', '/src/panels.css', '/src/components/storefront/templates/fashion.css', ...extraStyles];
     const compiled = await Promise.all(stylesheets.map(path => server.transformRequest(`${path}?direct`)));
     styles = compiled.map((style, index) => {
       if (!style) throw new Error(`Missing compiled fixture stylesheet ${stylesheets[index]}`);

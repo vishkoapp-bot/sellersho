@@ -17,8 +17,11 @@ import { mapBackendProduct, useProducts } from '../../context/ProductContext';
 import { ProductVariantSelector } from '../ProductVariantSelector';
 import { ArrowRight, Share2, Heart, ShoppingBag, ShoppingCart, Minus, Plus, PackageX } from 'lucide-react';
 import { ReturnWindowBadge } from '../ReturnWindowBadge';
-import { BuyNowAddressModal } from '../BuyNowAddressModal';
 import { checkoutPaymentTitle, shippingExplainer } from '../common/helpTexts';
+
+const BuyNowAddressModal = React.lazy(() =>
+  import('../BuyNowAddressModal').then(module => ({ default: module.BuyNowAddressModal })),
+);
 
 export const ProductDetailView: React.FC<{ product: Product; onBack: () => void }> = ({
   product,
@@ -542,27 +545,33 @@ export const ProductDetailView: React.FC<{ product: Product; onBack: () => void 
           })}
         </div>
       )}
-      <BuyNowAddressModal
-        central={central}
-        fashion={themed}
-        open={buyNowModalOpen}
-        item={{ title: product.title, qty, totalPrice: buyNowUnit * qty, ...(selectedVariant ? { variantLabel: selectedVariant.name } : {}) }}
-        onAuthenticated={userId => {
-          if (!directBuy || directBuy.product.id !== product.id || !userId ||
-              buyNowPath.current !== window.location.pathname) return;
-          setDirectBuyLoginContinuation({
-            userId,
-            sessionGeneration: tokenStore.getGeneration(),
-            productId: directBuy.product.id,
-            storeId: directBuy.store.id,
-            variantId: directBuy.variantId,
-            qty: directBuy.qty,
-            addonIds: directBuy.addonIds,
-          });
-        }}
-        onClose={() => { buyNowPath.current = null; setBuyNowModalOpen(false); clearDirectBuy(); }}
-        onConfirm={(address) => { setDirectBuyAddress(address); setBuyNowModalOpen(false); setIsCartOpen(true); }}
-      />
+      {buyNowModalOpen && (
+        <React.Suspense fallback={
+          <div role="status" className="fixed inset-x-0 bottom-20 z-50 mx-auto w-fit rounded-xl bg-white px-4 py-3 shadow-lg">در حال بارگذاری خرید فوری…</div>
+        }>
+          <BuyNowAddressModal
+            central={central}
+            fashion={themed}
+            open
+            item={{ title: product.title, qty, totalPrice: buyNowUnit * qty, ...(selectedVariant ? { variantLabel: selectedVariant.name } : {}) }}
+            onAuthenticated={userId => {
+              if (!directBuy || directBuy.product.id !== product.id || !userId ||
+                  buyNowPath.current !== window.location.pathname) return;
+              setDirectBuyLoginContinuation({
+                userId,
+                sessionGeneration: tokenStore.getGeneration(),
+                productId: directBuy.product.id,
+                storeId: directBuy.store.id,
+                variantId: directBuy.variantId,
+                qty: directBuy.qty,
+                addonIds: directBuy.addonIds,
+              });
+            }}
+            onClose={() => { buyNowPath.current = null; setBuyNowModalOpen(false); clearDirectBuy(); }}
+            onConfirm={(address) => { setDirectBuyAddress(address); setBuyNowModalOpen(false); setIsCartOpen(true); }}
+          />
+        </React.Suspense>
+      )}
       {/* Team 08 (D62): return-window badge, only when Team 03's
           returnWindowEndsAt data is present on the product. */}
       {product.returnWindowEndsAt !== undefined && (

@@ -337,6 +337,35 @@ func (r *PricingRepository) DeleteCategoryPlatformPct(ctx context.Context, categ
 	return err
 }
 
+// ProfitRates contains only the two global inputs to reference pricing.
+type ProfitRates struct {
+	PlatformPct      float64 `json:"platformPct"`
+	CentralProfitPct float64 `json:"centralProfitPct"`
+}
+
+func (rates ProfitRates) Valid() bool {
+	return pricing.ValidateSettings(&pricing.PlatformPricingSettings{
+		PlatformPct: rates.PlatformPct, CentralProfitPct: rates.CentralProfitPct,
+	}) == nil
+}
+
+// Compare both rates in the UPDATE so an older browser cannot overwrite a
+// concurrent edit. The catalog generation trigger observes this same write.
+func (r *PricingRepository) ChangeProfitRates(ctx context.Context, expected, next ProfitRates) (ProfitRates, error) {
+	if !expected.Valid() || !next.Valid() {
+		return ProfitRates{}, pricing.ErrInvalidMoney
+	}
+	var saved ProfitRates
+	err := r.db.QueryRowContext(ctx, `
+		UPDATE platform_settings
+		SET platform_pct = $1, central_profit_pct = $2, updated_at = NOW()
+		WHERE id = 1 AND platform_pct = $3 AND central_profit_pct = $4
+		RETURNING platform_pct, central_profit_pct`,
+		next.PlatformPct, next.CentralProfitPct, expected.PlatformPct, expected.CentralProfitPct,
+	).Scan(&saved.PlatformPct, &saved.CentralProfitPct)
+	return saved, err
+}
+
 // UpdatePlatformPricingSettings writes exactly the live binary's settings
 // update (D14): platform_pct, central_profit_pct, increase_cap_pct,
 // increase_locked, max_profit_margin. Other platform_settings columns are

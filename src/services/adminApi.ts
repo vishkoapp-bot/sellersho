@@ -197,7 +197,28 @@ export interface WarehouseReturnAddressDto {
   returnPostalCode: string;
 }
 
+export type ProfitRates = { platformPct: number; centralProfitPct: number };
+
+// GET also carries other pricing settings. Never echo the full settings object.
+function readProfitRates({ settings }: { settings: ProfitRates }): ProfitRates {
+  const { platformPct, centralProfitPct } = settings;
+  for (const [value, max] of [[platformPct, 1000], [centralProfitPct, 100]]) {
+    if (typeof value !== 'number' || value < 0 || value > max || !/^\d+(?:\.\d{1,2})?$/.test(String(value))) {
+      throw new Error('درصدهای قیمت‌گذاری معتبر نیستند.');
+    }
+  }
+  return { platformPct, centralProfitPct };
+}
+
 export const adminApi = {
+  getProfitRates: async (signal: AbortSignal): Promise<ProfitRates> =>
+    readProfitRates(await apiRequest('/admin/settings/pricing', { auth: true, cache: 'no-store', signal })),
+
+  changeProfitRates: async (expected: ProfitRates, rates: ProfitRates): Promise<ProfitRates> =>
+    readProfitRates(await apiRequest('/admin/settings/pricing', {
+      method: 'PATCH', auth: true, body: JSON.stringify({ expected, rates }),
+    })),
+
   listWarehouseReturnAddresses: async (signal?: AbortSignal): Promise<WarehouseReturnAddressDto[]> => {
     const data = await apiRequest<{ warehouses: WarehouseReturnAddressDto[] }>('/admin/warehouses', { auth: true, signal });
     return data.warehouses;

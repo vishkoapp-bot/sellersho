@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -62,7 +63,21 @@ func writePricingJSON(w http.ResponseWriter, v interface{}) {
 	json.NewEncoder(w).Encode(v)
 }
 
-// handleAdminPricingSettings implements GET/PUT
+// Pointers distinguish an explicit zero from an omitted or null percentage.
+type profitRatesInput struct {
+	PlatformPct      *float64 `json:"platformPct"`
+	CentralProfitPct *float64 `json:"centralProfitPct"`
+}
+
+func (in profitRatesInput) rates() (repository.ProfitRates, bool) {
+	if in.PlatformPct == nil || in.CentralProfitPct == nil {
+		return repository.ProfitRates{}, false
+	}
+	rates := repository.ProfitRates{PlatformPct: *in.PlatformPct, CentralProfitPct: *in.CentralProfitPct}
+	return rates, rates.Valid()
+}
+
+// handleAdminPricingSettings implements GET/PUT/POST/PATCH
 // /api/v1/admin/settings/pricing. GET returns the percent-engine settings
 // (plus settlement settings data and the historical fee overrides,
 // clearly separated). PUT writes only the live binary's five pricing
@@ -70,6 +85,15 @@ func writePricingJSON(w http.ResponseWriter, v interface{}) {
 // increase_locked, max_profit_margin).
 func handleAdminPricingSettings(w http.ResponseWriter, r *http.Request, pricingRepo *repository.PricingRepository) {
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	// The legacy full-settings writes can change these rates too.
+	if r.Method == http.MethodPatch || r.Method == http.MethodPut || r.Method == http.MethodPost {
+		claims, _ := r.Context().Value(userClaimsKey).(*auth.UserClaims)
+		if !claims.HasCapability("super_admin") {
+			http.Error(w, `{"error":"Forbidden"}`, http.StatusForbidden)
+			return
+		}
+	}
 	if pricingRepo == nil {
 		http.Error(w, `{"error":"Database not initialized"}`, http.StatusInternalServerError)
 		return
@@ -91,6 +115,31 @@ func handleAdminPricingSettings(w http.ResponseWriter, r *http.Request, pricingR
 				"settlement":                "settings data only; no settlement cycle has run in live and no auto worker is created here",
 			},
 		})
+	case http.MethodPatch:
+		var req struct {
+			Expected profitRatesInput `json:"expected"`
+			Rates    profitRatesInput `json:"rates"`
+		}
+		if err := decodeMoneyJSON(http.MaxBytesReader(w, r.Body, 4096), &req); err != nil {
+			http.Error(w, `{"error":"Invalid percentages"}`, http.StatusBadRequest)
+			return
+		}
+		expected, oldOK := req.Expected.rates()
+		next, newOK := req.Rates.rates()
+		if !oldOK || !newOK {
+			http.Error(w, `{"error":"Both percentages are required and must be in range"}`, http.StatusBadRequest)
+			return
+		}
+		saved, err := pricingRepo.ChangeProfitRates(r.Context(), expected, next)
+		if errors.Is(err, sql.ErrNoRows) {
+			http.Error(w, `{"error":"pricing_settings_changed"}`, http.StatusConflict)
+			return
+		}
+		if err != nil {
+			writeInternalError(w, err)
+			return
+		}
+		writePricingJSON(w, map[string]any{"settings": saved})
 	case http.MethodPut, http.MethodPost:
 		var req pricing.PlatformPricingSettings
 		if err := decodeMoneyJSON(r.Body, &req); err != nil {

@@ -42,12 +42,11 @@
   }
   @media (width < 30rem) {
     & .panel-heading-group:has(button[aria-description],button[title]) .merchant-brand img { inline-size: 1.5rem; block-size: 1.5rem; }
-    & .panel-header-inner:has([aria-haspopup=menu]) .merchant-mobile-brand { display: none; }
-    & .merchant-mobile-brand .merchant-brand { gap: .25rem; font-size: 1.25rem; }
+    & .panel-header-inner:has(.seller-switch, [aria-haspopup=menu]) .merchant-mobile-brand { display: none; }
+    & .merchant-mobile-brand .merchant-brand { gap: .25rem; font-size: 1.25rem; white-space: nowrap; }
   }
   @media (width < 23rem) {
-    & .panel-heading-group button[aria-haspopup]:not(:only-child) { display: none; }
-    & .panel-header-inner:has(button[title]) .merchant-brand { font-size: 1rem; }
+    & .merchant-mobile-brand { display: none; }
   }
   @media (width >= 64rem) {
     --panel-header-height: 4.75rem;
@@ -93,19 +92,6 @@
     & div { display: grid; min-width: 0; overflow-wrap: anywhere; margin-inline-end: auto; }
     & small { color: var(--m-muted); }
     & .merchant-button { width: auto; }
-  }
-}
-
-dialog[aria-labelledby="seller-menu-title"] {
-  & .panel-navigation-body nav > ul { display: grid; gap: .625rem; grid-template-columns: repeat(2, minmax(0,1fr)); }
-  & .panel-nav-link {
-    height: 100%; margin: 0; padding: .625rem; line-height: 1.6; border-radius: .875rem; border: 1px solid #dbe6e0;
-    & svg { color: #006049; }
-    &[aria-current] { color: #004b39; background: #e2f5eb; }
-  }
-  @media (width >= 64rem) {
-    width: min(54rem, 95vw); max-width: none; margin: auto; height: auto; max-height: 90dvh; border-radius: 1rem;
-    & .panel-navigation-body nav > ul { grid-template-columns: repeat(3,minmax(0,1fr)); }
   }
 }
 

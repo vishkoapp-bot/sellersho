@@ -29,7 +29,7 @@ import { getSellerWorkCounts } from '../../services/panelWorkApi';
 import { SellerDiscountCampaignsTab } from './SellerDiscountCampaignsTab';
 import { SellerDiscountTab } from './SellerDiscountTab';
 import { SellerLinksTab } from './SellerLinksTab';
-import { readSellerWork, sellerMenu, sellerNavigation, sellerSectionHref, type SellerWorkFilter } from './SellerNavigation';
+import { readSellerWork, sellerNavigation, sellerSectionHref, type SellerWorkFilter } from './SellerNavigation';
 import { SellerOrdersTab } from './SellerOrdersTab';
 import { useSellerOnboardingDraft } from '../../context/SellerOnboardingContext';
 import { SellerStep3 } from '../SellerStep3';
@@ -449,8 +449,8 @@ function SellerDashboardContent({ onBackToCustomerSite }: SellerDashboardViewPro
 
   return (
     <>
-      <PanelWorkspace merchant id="seller" mobileGroups={sellerMenu(navigation)} label="فروشنده" name={unavailableShop ? 'پنل دراپ‌شیپر' : currentStore.name || 'پنل دراپ‌شیپر'}
-        title={activeTitle} current={activeTab} home="overview" groups={unavailableShop ? [] : sellerMenu(navigation, true)} href={sectionHref} onNavigate={navigate}
+      <PanelWorkspace merchant id="seller" label="فروشنده" name={unavailableShop ? 'پنل دراپ‌شیپر' : currentStore.name || 'پنل دراپ‌شیپر'}
+        title={activeTitle} current={activeTab} home="overview" groups={unavailableShop ? [] : navigation} href={sectionHref} onNavigate={navigate}
         onBackToSite={() => guardLeave(onBackToCustomerSite)} onLogout={logout} leaveGuard={guardLeave} onOpenNotifications={openNotifications}
         unreadCount={unreadCount} formatCount={toPersianDigits} mainRef={mainRef} sidebarActions={shopLink}
         headerNotice={live.notice && !notificationsOpen && (
@@ -470,7 +470,7 @@ function SellerDashboardContent({ onBackToCustomerSite }: SellerDashboardViewPro
           </aside>
         )}
         headerActions={storePicker} backDescription={backDescription}
-        menuHeading="همه بخش‌ها"
+        menuHeading="بخش‌های فروشنده"
         sectionActions={!unavailableShop && !switchingShop && !addFlow && !workFilter && related &&
           <RelatedSections sections={related} current={activeTab} href={sectionHref} navigate={navigate} />}
         bottomNav={unavailableShop ? undefined : openMore => (

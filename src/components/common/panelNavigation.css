@@ -1,0 +1,81 @@
+[data-panel-workspace] nav.panel-directory {
+  min-width: 0;
+  & > div:has(input) {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 2;
+    background: white;
+    &:has(input:focus-visible) {
+      outline: 2px solid var(--m-forest);
+      outline-offset: -2px;
+      box-shadow: none;
+    }
+    & input[type=search]:focus-visible { outline: none; box-shadow: none; }
+  }
+  & :is(summary, a[data-section]) {
+    min-height: 44px;
+    scroll-margin-block-start: 3.75rem;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  & :is(summary, a[data-section]):focus-visible {
+    outline: 2px solid var(--m-forest);
+    outline-offset: -2px;
+  }
+  & .panel-group-preview {
+    display: block;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    color: #536e65;
+    font-size: .75rem;
+    font-weight: 400;
+    line-height: 1.8;
+  }
+  & details[open] .panel-group-preview { display: none; }
+  & .panel-group-count {
+    min-width: 1.5rem;
+    border-radius: 2rem;
+    background: #eaf2ee;
+    color: #36594f;
+    text-align: center;
+    font-size: .75rem;
+  }
+  & > [role=status] { padding-block: .375rem; color: #435b54; }
+  & .panel-search-group h4 {
+    padding: .5rem .625rem;
+    font-size: .8125rem;
+    color: var(--m-forest);
+    font-weight: 700;
+  }
+}
+
+[data-panel-workspace] .panel-sidebar nav.panel-directory {
+  & .panel-group-count { display: none; }
+  & > ul, & > ul > li { min-width: 0; }
+  & > ul { grid-template-columns: minmax(0, 1fr); }
+}
+
+[data-merchant] .panel-navigation-body > * + nav.panel-directory { margin-block-start: .5rem; }
+
+[data-merchant]:is([data-panel-workspace="seller"],[data-panel-workspace="supplier"]) nav.panel-directory {
+  & > ul > li { margin: 0; padding-block: .25rem; }
+  & summary.panel-nav-control {
+    gap: .5rem;
+    padding-inline: .5rem;
+    color: #31574b;
+    font-weight: 700;
+    font-size: .85rem;
+    border-radius: .75rem;
+  }
+  & details[open] summary { background: #f0f5f2; }
+  & details > ul { margin-inline-start: .5rem; border-inline-start: 1px solid #dbe6e0; padding-inline-start: .375rem; }
+  & a.panel-nav-link[aria-current=page] {
+    color: white;
+    background: #0c5844;
+    border-radius: .75rem;
+    font-weight: 750;
+  }
+  & a.panel-nav-link[aria-current=page] svg { color: currentColor; }
+  & .panel-nav-link { padding-inline: .625rem; }
+}

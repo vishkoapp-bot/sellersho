@@ -277,22 +277,6 @@
   overflow: hidden;
 }
 
-/* Seller "more" sheet: bottom sheet on mobile (goal-dashboard design),
-   grouped sections with simple names; supplier keeps the side drawer. */
-@media (max-width: 1023px) {
-  .panel-workspace[data-panel-workspace="seller"] .panel-navigation-dialog {
-    inset-block: auto 0;
-    inset-inline: 0;
-    inline-size: 100%;
-    block-size: auto;
-    max-block-size: 88dvh;
-    border-inline-end: 0;
-    border-top: 1px solid var(--ui-line);
-    border-radius: 1rem 1rem 0 0;
-    box-shadow: 0 -12px 32px color-mix(in srgb, var(--ui-ink) 18%, transparent);
-  }
-}
-
 .panel-navigation-dialog::backdrop {
   background: color-mix(in srgb, var(--ui-ink) 48%, transparent);
 }

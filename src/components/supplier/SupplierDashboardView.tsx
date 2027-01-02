@@ -24,7 +24,7 @@ import { SupplierDialog } from './SupplierDialog';
 import { WorkspaceAlternatives } from '../common/WorkspaceAlternatives';
 import { PanelWorkspace } from '../common/PanelWorkspace';
 import { pushPanelLocation } from '../../utils/panelHistory';
-import { getSupplierNavigation, supplierDesktopGroups, SupplierDock, supplierMobileGroups, supplierRelatedSections } from './SupplierNavigation';
+import { getSupplierNavigation, SupplierDock, supplierMenu, supplierRelatedSections } from './SupplierNavigation';
 import { PanelAction, RelatedSections, fa } from '../common/MerchantUI';
 
 interface Props {
@@ -222,14 +222,13 @@ const SupplierWorkspace: React.FC<Props> = ({ onBackToCustomerSite }) => {
   return (
     <>
       <PanelWorkspace id="supplier" merchant
-        mobileGroups={supplierMobileGroups(navigation)}
         menuHeading="بخش‌های تأمین‌کننده"
         bottomNav={openMenu => <SupplierDock openMenu={openMenu} groups={navigation} current={visibleTab}
           href={supplierSectionHref} navigate={navigateTab} />}
         sectionActions={visibleTab && <RelatedSections current={visibleTab}
           sections={supplierRelatedSections(navigation, visibleTab)} href={supplierSectionHref} navigate={navigateTab} />}
         label="تأمین‌کننده" name={supplierSession?.companyName || 'پنل تأمین‌کننده'}
-        title={activeTabLabel} current={visibleTab} home={panelHome} groups={supplierDesktopGroups(navigation)} href={supplierSectionHref} onNavigate={navigateTab}
+        title={activeTabLabel} current={visibleTab} home={panelHome} groups={supplierMenu(navigation)} href={supplierSectionHref} onNavigate={navigateTab}
         onBackToSite={onBackToCustomerSite} onLogout={logout} unreadCount={unreadNotifCount} formatCount={fa}
         onOpenNotifications={() => { latestUnreadRequest.current++; setIsNotifOpen(true); }} mainRef={mainRef}
         modal={showContractModal ? (

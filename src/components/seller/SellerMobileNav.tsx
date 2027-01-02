@@ -1,8 +1,7 @@
 import { Home, Package, ShoppingBag, Ellipsis, Wallet } from 'lucide-react';
 import type { SellerDashboardTab } from '../../utils/routing';
-import { sellerMobileGroups, sellerNavigation } from './SellerNavigation';
+import { sellerNavigation } from './SellerNavigation';
 
-const groups = sellerMobileGroups(sellerNavigation);
 const destinations = [
   { tab: 'overview', group: 'home', label: 'خانه', Icon: Home },
   { tab: 'catalog', group: 'catalogue', label: 'کالاها', Icon: Package },
@@ -18,7 +17,7 @@ export function SellerMobileNav({ current, href, onNavigate, onOpenMore, orderFo
   orderFollowUp?: number;
   formatCount: (count: number) => string;
 }) {
-  const active = groups.find(group => group.items.some(item => item.id === current))?.id;
+  const active = sellerNavigation.find(group => group.items.some(item => item.id === current))?.id;
   return (
     <nav aria-label="ناوبری اصلی فروشنده" className="merchant-dock lg:hidden">
       {destinations.map(({ tab, group, label, Icon }) => (
@@ -36,7 +35,7 @@ export function SellerMobileNav({ current, href, onNavigate, onOpenMore, orderFo
           {tab === 'orders' && !!orderFollowUp && <span aria-hidden="true" className="merchant-count">{formatCount(orderFollowUp)}</span>}
         </a>
       ))}
-      <button type="button" data-active={active === 'store' || undefined}
+      <button type="button" data-active={!destinations.some(link => link.group === active) || undefined}
         onClick={onOpenMore} aria-haspopup="dialog" aria-label="بیشتر" aria-labelledby="seller-shop-destination">
         <Ellipsis size={22} aria-hidden="true" />
         <span id="seller-shop-destination">بیشتر</span>

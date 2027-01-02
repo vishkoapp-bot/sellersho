@@ -5,7 +5,7 @@ import {
 } from 'lucide-react';
 
 const groups = [
-  { id: 'home', label: 'پیشخوان و رشد فروش', icon: LayoutDashboard, items: [
+  { id: 'home', label: 'خانه و رشد فروش', keywords: 'پیشخوان', icon: LayoutDashboard, items: [
     { id: 'overview', keywords: 'پیشخوان داشبورد شروع', label: 'خانه', icon: LayoutDashboard, permissions: ['supplier.manage'] },
     { id: 'analytics', keywords: 'تحلیل فروش', label: 'گزارش فروش', icon: BarChart3, permissions: ['supplier.manage'] },
     { id: 'demand-insight', label: 'تقاضای بازار', icon: TrendingUp, permissions: ['supplier.manage'] },
@@ -19,7 +19,7 @@ const groups = [
     { id: 'shipping-methods', keywords: 'پست حمل و نقل تاپین ارسال مستقیم', label: 'روش ارسال', icon: Truck, permissions: ['orders.manage'] },
   ] },
   { id: 'catalog', label: 'کالاها', icon: Package, items: [
-    { id: 'products', keywords: 'تنوع‌ها ثبت کالا محصول پیشنهاد کالا افزودن محصول پیشنهاد محصول بارکد واریانت بازبینی قیمت پیشنهادی شما', label: 'کالاهای من', icon: Package, permissions: ['products.manage'] },
+    { id: 'products', keywords: 'تنوع‌ها ثبت کالا ویرایش محصول قیمت گذاری پیشنهاد کالا افزودن محصول پیشنهاد محصول بارکد واریانت بازبینی قیمت پیشنهادی شما', label: 'کالاهای من', icon: Package, permissions: ['products.manage'] },
   ] },
   { id: 'stock', label: 'انبار و محموله', icon: Warehouse, items: [
     { id: 'inventory', keywords: 'تعداد انبار موجودی کالاها محصول', label: 'موجودی', icon: Boxes, permissions: ['inventory.manage'] },
@@ -59,7 +59,7 @@ type Access = {
   navigate: (tab: SupplierSection) => void;
 };
 
-export function supplierMobileGroups(groups: SupplierGroups) {
+export function supplierMenu(groups: SupplierGroups) {
   // Only merge families when both are available to this team member.
   const catalog = groups.find(group => group.id === 'catalog');
   const stock = groups.find(group => group.id === 'stock');
@@ -69,18 +69,6 @@ export function supplierMobileGroups(groups: SupplierGroups) {
     if (group === catalog && stock) return { ...catalog, label: 'کالاها و انبار', items: [...catalog.items, ...stock.items] };
     if (group === account && money) return { ...account, label: 'مالی، حساب و پشتیبانی', items: [...money.items, ...account.items] };
     return group;
-  });
-}
-
-// Keep the primary tasks one click away while retaining every permitted section and its search aliases.
-export function supplierDesktopGroups(groups: SupplierGroups) {
-  const primary: SupplierSection[] = ['overview', 'products', 'inventory', 'orders', 'shipping-methods', 'settlement', 'analytics', 'support', 'profile'];
-  const entries = groups.flatMap(group => group.items.map(item => ({
-    ...item, keywords: group.label + ' ' + ('keywords' in item ? item.keywords : ''),
-  })));
-  return [...primary, ...entries.map(row => row.id).filter(id => !primary.includes(id))].flatMap(id => {
-    const item = entries.find(entry => entry.id === id);
-    return item ? [{ ...item, items: [item] }] : [];
   });
 }
 

@@ -66,7 +66,6 @@
     border-radius: var(--m-radius);
     & nav > ul { gap: .25rem; }
     & nav > ul > li { border: none; }
-    & nav > ul > li:nth-child(10) { padding-block-start: .75rem; border-block-start: var(--m-stroke); }
     & .panel-nav-link { border-radius: var(--m-control); gap: .7rem; }
     & .panel-nav-link svg { width: 1.2rem; height: 1.2rem; color: var(--m-forest); }
     & .panel-nav-link[aria-current] { background: var(--m-sage); color: var(--m-deep); }

@@ -90,6 +90,11 @@ export function PanelWorkspace<Section extends string>({
   // Resolve only against the filtered navigation provided by this panel.
   const allowed = groups.flatMap(group => group.items);
   const shopPanel = id === 'supplier' || id === 'seller';
+  const family = groups.find(group => group.items.some(item => item.id === current));
+  const destination = family?.items.find(item => item.id === current);
+  const menuPath = id !== 'warehouse' && family && destination
+    ? [family.items.length > 1 ? family.label : label, destination.label].join(' ‹ ')
+    : label;
   const panelHelp = shopPanel && allowed.find(item => item.id === 'support');
   const recent = office?.recent.flatMap(id => allowed.filter(item => item.id === id)) ?? [];
   const shopBrand = (shopPanel || office) && <span className="merchant-brand"><PlatformLogo />سلرشو</span>;
@@ -199,7 +204,7 @@ export function PanelWorkspace<Section extends string>({
       {menuOpen && !modal && (
         <SupplierDialog titleId={menuTitle} onDismiss={() => setMenuOpen(false)} placement="navigation">
           <div className="panel-navigation-heading">
-            <SupplierDialogHeading id={menuTitle} title={menuHeading ?? 'بخش‌های پنل'} detail={label} onClose={() => setMenuOpen(false)} />
+            <SupplierDialogHeading id={menuTitle} title={menuHeading ?? 'بخش‌های پنل'} detail={menuPath} onClose={() => setMenuOpen(false)} />
           </div>
           <div className="panel-navigation-body">
             {recent.length > 0 && <section className="office-recent">
@@ -211,11 +216,11 @@ export function PanelWorkspace<Section extends string>({
             </section>}
             {office && <div className="office-account"><Mark size={21} aria-hidden /><bdi>{name}</bdi><small>{office.roleLabel}</small></div>}
             {(roleInMenu || office) && workspaceMenu}
-            {mobileActions && <div className="mb-3 border-b border-brand-border pb-3">{mobileActions}</div>}
-            <PanelNavigation groups={mobileGroups ?? groups} expandGroups={id === 'warehouse' || (merchant && id === 'seller')} current={current} href={href} label={`منوی موبایل ${label}`} onNavigate={section => {
+            <PanelNavigation groups={mobileGroups ?? groups} directory={id !== 'warehouse'} expandGroups={id === 'warehouse'} current={current} href={href} label={`منوی موبایل ${label}`} onNavigate={section => {
               setMenuOpen(false);
               guard(() => onNavigate(section));
             }} />
+            {mobileActions && <div className="mt-3 border-t border-brand-border pt-3">{mobileActions}</div>}
           </div>
           <div className="panel-navigation-footer flex flex-wrap gap-2">
             <button type="button" onClick={() => { setMenuOpen(false); guard(onBackToSite); }} className="inline-flex min-h-11 items-center gap-2 rounded-xl px-3 text-sm font-bold text-slate-700 hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-brand">
@@ -230,7 +235,7 @@ export function PanelWorkspace<Section extends string>({
         {groups.length > 0 && (
           <aside className="panel-sidebar panel-surface hidden w-[245px] shrink-0 self-start overflow-y-auto overscroll-contain p-2.5 lg:sticky lg:block xl:w-[258px]">
             {office ? null : shopPanel ? <p className="merchant-identity"><Store size={22} aria-hidden /><bdi>{name}</bdi></p> : <p className="panel-sidebar-title">{merchant && <span className="merchant-logo inline-flex items-center gap-2"><PlatformLogo />سلرشو</span>}پنل {label}</p>}
-            <PanelNavigation groups={groups} current={current} href={href} label={`منوی پنل ${label}`} onNavigate={section => guard(() => onNavigate(section))} />
+            <PanelNavigation groups={groups} directory={id !== 'warehouse'} current={current} href={href} label={`منوی پنل ${label}`} onNavigate={section => guard(() => onNavigate(section))} />
             {(id === 'seller' || office) && <button type="button" className={office ? 'office-sections' : 'seller-sections'} aria-haspopup="dialog" aria-expanded={menuOpen}
               onClick={() => setMenuOpen(true)}><LayoutGrid aria-hidden size={19} />همه بخش‌ها</button>}
             <div className="mt-3 space-y-1 border-t border-slate-200 pt-2">

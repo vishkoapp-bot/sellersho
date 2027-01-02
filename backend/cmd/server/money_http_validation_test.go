@@ -1,12 +1,14 @@
 package main
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
 
+	"github.com/drup/platform/internal/auth"
 	"github.com/drup/platform/internal/repository"
 	"github.com/drup/platform/internal/testdb"
 )
@@ -28,6 +30,7 @@ func TestMoneyHTTPAliasesRejectedBeforeSettingsPersistence(t *testing.T) {
 	defer db.Exec(`UPDATE platform_settings SET platform_pct=$1 WHERE id=1`, before)
 	for _, body := range []string{`{"PlatformPct":1.00000000000000001}`, `{"platformPct":1,"PlatformPct":2}`, `{"platformPct":1,"platformPct":2}`} {
 		req := httptest.NewRequest(http.MethodPut, "/", strings.NewReader(body))
+		req = req.WithContext(context.WithValue(req.Context(), userClaimsKey, &auth.UserClaims{Capabilities: []string{"super_admin"}}))
 		res := httptest.NewRecorder()
 		handleAdminPricingSettings(res, req, repository.NewPricingRepository(db))
 		var after float64

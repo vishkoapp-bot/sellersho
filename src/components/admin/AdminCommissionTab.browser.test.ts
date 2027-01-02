@@ -5,6 +5,71 @@ import { batch8Browser, clickText, waitText } from '../../../scripts/fixtures/ca
 
 const visit = batch8Browser({ inlineVazirmatn: true });
 
+test('superadmin reviews two real rates, rejects invalid input and recovers from concurrent changes', { timeout: 60000 }, () =>
+  visit('/admin?admin=super', 360, async page => {
+    await page.waitForSelector('#admin-main');
+    await page.evaluate(() => {
+      const original = window.fetch.bind(window);
+      const writes: unknown[] = [];
+      Object.assign(window, { writes });
+      let settings = { platformPct: 20, centralProfitPct: 10, maxProfitMargin: 35 };
+      window.fetch = async (input, options) => {
+        if (new URL(String(input), location.href).pathname !== '/api/v1/admin/settings/pricing') return original(input, options);
+        if (options?.method !== 'PATCH') return Response.json({ settings });
+        const request = JSON.parse(String(options.body));
+        writes.push(request);
+        if (writes.length === 2) {
+          settings.platformPct = 22;
+          return Response.json({ error: 'pricing_settings_changed' }, { status: 409 });
+        }
+        settings = { ...settings, ...request.rates };
+        return Response.json({ settings });
+      };
+    });
+    await page.click('button[aria-label="باز کردن منوی پنل"]');
+    const section = 'dialog[open] a[data-section="commission"]';
+    await page.waitForSelector(section);
+    await page.$eval(section, link => link.closest('details')?.querySelector('summary')?.click());
+    await page.click(section);
+    await page.waitForSelector('#platformPct');
+    const fill = async (id: string, value: string) => {
+      await page.$eval('#' + id, input => (input as HTMLInputElement).select());
+      await page.keyboard.sendCharacter(value);
+      assert.equal(await page.$eval('#' + id, input => (input as HTMLInputElement).value), value);
+    };
+    const writes = () => page.evaluate(() => (window as any).writes);
+    await waitText(page, '۱۳۲٬۰۰۰ تومان');
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await fill('centralProfitPct', '۱۰۰٫۰۱');
+    assert.ok(await page.$('#centralProfitPct[aria-invalid=true]'));
+    await fill('centralProfitPct', '۰');
+    await fill('platformPct', '۲۵٫۵');
+    await waitText(page, '۱۲۵٬۵۰۰ تومان');
+    await clickText(page, 'بررسی تغییرات');
+    await clickText(page, 'بازگشت به ویرایش');
+    assert.deepEqual(await writes(), []);
+    await clickText(page, 'بررسی تغییرات');
+    await clickText(page, 'تأیید و اعمال درصدها');
+    await waitText(page, 'درصدها ذخیره و اعمال شدند.');
+    assert.deepEqual(await writes(), [{
+      expected: { platformPct: 20, centralProfitPct: 10 },
+      rates: { platformPct: 25.5, centralProfitPct: 0 },
+    }]);
+    await fill('platformPct', '۲۳');
+    await clickText(page, 'بررسی تغییرات');
+    await clickText(page, 'تأیید و اعمال درصدها');
+    await waitText(page, 'درصدها در این فاصله تغییر کرده‌اند');
+    await clickText(page, 'دریافت مقادیر فعلی');
+    await page.waitForFunction(() => document.querySelector<HTMLInputElement>('#platformPct')?.value === '22');
+    assert.equal((await writes()).length, 2);
+  }));
+
+test('regular admin cannot edit platform profit rates', { timeout: 60000 }, () =>
+  visit('/admin?admin=regular&section=commission', 1100, async page => {
+    await waitText(page, 'سهم ثبت‌شده پلتفرم');
+    assert.equal(await page.$('#profit-rates-title'), null);
+  }));
+
 test('a superadmin can review both suggested agreements without publishing or overwriting either one', { timeout: 60000 }, () =>
   visit('/admin?admin=super', 360, async page => {
     await page.waitForSelector('#admin-main');

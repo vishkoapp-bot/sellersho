@@ -9,11 +9,13 @@ import { isMockMode } from '../../services/apiClient';
 import { Sparkline } from '../finance/Sparkline';
 import { mockSuppliers } from '../../data/suppliers';
 import { AdminContractsEditor } from './AdminContractsEditor';
+import { AdminProfitRates } from './AdminProfitRates';
 import { DollarSign, Save, CheckCircle2, ShieldCheck, Sliders, Plus, Trash2, Building2, Package, Search, Sparkles, Gift, Tag, X, TrendingUp } from 'lucide-react';
 
 export const AdminCommissionTab: React.FC = () => {
   const mock = isMockMode();
   const {
+    adminSession,
     platformSettings,
     updatePlatformSettings,
     createSupplierPromotion,
@@ -129,6 +131,7 @@ export const AdminCommissionTab: React.FC = () => {
       {!mock && <a href="#admin-contracts" className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-brand-border bg-white px-3 text-sm font-bold text-brand-deep hover:bg-brand-soft focus-visible:outline-2 focus-visible:outline-brand">
         <ShieldCheck size={17} aria-hidden="true" />قراردادهای همکاری
       </a>}
+      {!mock && adminSession?.role === 'super_admin' && <AdminProfitRates />}
       {/* Live commission stats: recorded platform share on paid orders */}
       <div className="bg-white rounded-2xl border border-slate-200/90 shadow-2xs overflow-hidden">
         <div className="p-3.5 pb-2 flex items-center justify-between">
@@ -520,7 +523,7 @@ export const AdminCommissionTab: React.FC = () => {
       </> : (<>
         <AdminContractsEditor />
         <p className="rounded-xl border border-slate-200 bg-white p-3 text-sm leading-6 text-slate-700">
-          تغییر قواعد سراسری سود و انتساب و مدیریت پروموشن‌های تأمین‌کنندگان در این بخش در دسترس نیست.
+          تنظیم انتساب معرفی و مدیریت پروموشن‌های تأمین‌کنندگان در این بخش در دسترس نیست.
         </p>
       </>)}
     </div>

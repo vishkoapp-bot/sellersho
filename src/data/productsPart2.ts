@@ -18,8 +18,8 @@ export const productsPart2: Product[] = [
     reviewsCount: 165,
     salesCount: 410,
     stock: 33,
-    image: 'https://web-cdn.snapp.ir/fintech-marketing/Campaign/Daily_Weekly_Routine%20/darukade_0089.png',
-    images: ['https://web-cdn.snapp.ir/fintech-marketing/Campaign/Daily_Weekly_Routine%20/darukade_0089.png'],
+    image: '/catalog-icons/droplet.svg',
+    images: ['/catalog-icons/droplet.svg'],
     specs: {
       'نوع محصول': 'سرم و تونیک محرک رویش مو',
       'حجم': '۱۰۰ میلی‌لیتر',
@@ -49,8 +49,8 @@ export const productsPart2: Product[] = [
     reviewsCount: 220,
     salesCount: 650,
     stock: 50,
-    image: 'https://web-cdn.snapp.ir/fintech-marketing/Campaign/Daily_Weekly_Routine%20/koton_0626.png',
-    images: ['https://web-cdn.snapp.ir/fintech-marketing/Campaign/Daily_Weekly_Routine%20/koton_0626.png'],
+    image: '/catalog-icons/shirt.svg',
+    images: ['/catalog-icons/shirt.svg'],
     specs: {
       'جنس پارچه': '۱۰۰٪ نخ پنبه ارگانیک',
       'سایزبندی': 'S, M, L, XL',
@@ -80,8 +80,8 @@ export const productsPart2: Product[] = [
     reviewsCount: 410,
     salesCount: 1200,
     stock: 22,
-    image: 'https://web-cdn.snapp.ir/fintech-marketing/Campaign/Daily_Weekly_Routine%20/tarh-andishan_0409.png',
-    images: ['https://web-cdn.snapp.ir/fintech-marketing/Campaign/Daily_Weekly_Routine%20/tarh-andishan_0409.png'],
+    image: '/catalog-icons/battery-charging.svg',
+    images: ['/catalog-icons/battery-charging.svg'],
     specs: {
       'ظرفیت': '۲۰۰۰۰ میلی‌آمپر ساعت',
       'توان خروجی': '۱۸ وات فست شارژ دو پورت',
@@ -111,8 +111,8 @@ export const productsPart2: Product[] = [
     reviewsCount: 154,
     salesCount: 780,
     stock: 65,
-    image: 'https://web-cdn.snapp.ir/fintech-marketing/Campaign/Daily_Weekly_Routine%20/mashadleather_0207.png',
-    images: ['https://web-cdn.snapp.ir/fintech-marketing/Campaign/Daily_Weekly_Routine%20/mashadleather_0207.png'],
+    image: '/catalog-icons/shopping-bag.svg',
+    images: ['/catalog-icons/shopping-bag.svg'],
     specs: {
       'جنس': '۱۰۰٪ چرم طبیعی گاوی درجه یک',
       'بند': 'بند دوشی قابل تنظیم با یراق‌آلات آبکاری',

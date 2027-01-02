@@ -18,9 +18,9 @@ func GetDevUsers() []UserDevFixture {
 // GetDevSuppliers returns mock vendors
 func GetDevSuppliers() []SupplierDevFixture {
 	return []SupplierDevFixture{
-		{ID: "sup-khanoumi", Name: "خانومی", LogoURL: "https://web-cdn.snapp.ir/fintech/merchant-growth/img/khanoumi-large.png", Rating: 4.90, TotalProducts: 420, DeliveryScore: 99, WarehouseCity: "تهران", Description: "مرجع تخصصی آرایشی، بهداشتی و مراقبت پوست با ضمانت اصالت کالا", Badge: "٪۳ بازگشت وجه"},
-		{ID: "sup-technolife", OwnerUserID: "00000000-0000-0000-0000-000000000009", Name: "تکنولایف", LogoURL: "https://web-cdn.snapp.ir/fintech/merchant-growth/img/technolife-large.png", Rating: 4.90, TotalProducts: 850, DeliveryScore: 99, WarehouseCity: "تهران", Description: "تأمین‌کننده معتبر گوشی، لپ‌تاپ، لوازم جانبی و گجت‌های هوشمند", Badge: "ارسال فوری"},
-		{ID: "sup-filimo", Name: "فیلیمو", LogoURL: "https://web-cdn.snapp.ir/fintech/merchant-growth/img/filimo-large.png", Rating: 4.80, TotalProducts: 15, DeliveryScore: 98, WarehouseCity: "تهران", Description: "بزرگترین پلتفرم تماشای آنلاین فیلم و سریال در ایران", Badge: "تخفیف اشتراک"},
+		{ID: "sup-khanoumi", Name: "خانومی", LogoURL: "/catalog-icons/sparkles.svg", Rating: 4.90, TotalProducts: 420, DeliveryScore: 99, WarehouseCity: "تهران", Description: "مرجع تخصصی آرایشی، بهداشتی و مراقبت پوست با ضمانت اصالت کالا", Badge: "٪۳ بازگشت وجه"},
+		{ID: "sup-technolife", OwnerUserID: "00000000-0000-0000-0000-000000000009", Name: "تکنولایف", LogoURL: "/catalog-icons/smartphone.svg", Rating: 4.90, TotalProducts: 850, DeliveryScore: 99, WarehouseCity: "تهران", Description: "تأمین‌کننده معتبر گوشی، لپ‌تاپ، لوازم جانبی و گجت‌های هوشمند", Badge: "ارسال فوری"},
+		{ID: "sup-filimo", Name: "فیلیمو", LogoURL: "/catalog-icons/film.svg", Rating: 4.80, TotalProducts: 15, DeliveryScore: 98, WarehouseCity: "تهران", Description: "بزرگترین پلتفرم تماشای آنلاین فیلم و سریال در ایران", Badge: "تخفیف اشتراک"},
 	}
 }
 

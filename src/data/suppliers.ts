@@ -4,7 +4,7 @@ export const mockSuppliers: Supplier[] = [
   {
     id: 'sup-khanoumi',
     name: 'خانومی',
-    logo: 'https://web-cdn.snapp.ir/fintech/merchant-growth/img/khanoumi-large.png',
+    logo: '/catalog-icons/sparkles.svg',
     rating: 4.9,
     totalProducts: 420,
     deliveryScore: 99,
@@ -15,7 +15,7 @@ export const mockSuppliers: Supplier[] = [
   {
     id: 'sup-technolife',
     name: 'تکنولایف',
-    logo: 'https://web-cdn.snapp.ir/fintech/merchant-growth/img/technolife-large.png',
+    logo: '/catalog-icons/smartphone.svg',
     rating: 4.9,
     totalProducts: 850,
     deliveryScore: 99,
@@ -26,7 +26,7 @@ export const mockSuppliers: Supplier[] = [
   {
     id: 'sup-filimo',
     name: 'فیلیمو',
-    logo: 'https://web-cdn.snapp.ir/fintech/merchant-growth/img/filimo-large.png',
+    logo: '/catalog-icons/film.svg',
     rating: 4.8,
     totalProducts: 120,
     deliveryScore: 100,
@@ -37,7 +37,7 @@ export const mockSuppliers: Supplier[] = [
   {
     id: 'sup-jajiga',
     name: 'جاجیگا',
-    logo: 'https://web-cdn.snapp.ir/fintech/merchant-growth/img/jajiga-large.png',
+    logo: '/catalog-icons/house.svg',
     rating: 4.8,
     totalProducts: 340,
     deliveryScore: 98,
@@ -48,7 +48,7 @@ export const mockSuppliers: Supplier[] = [
   {
     id: 'sup-masterkala',
     name: 'مسترکالا',
-    logo: 'https://web-cdn.snapp.ir/fintech/merchant-growth/img/master-kala-large.png',
+    logo: '/catalog-icons/store.svg',
     rating: 4.8,
     totalProducts: 650,
     deliveryScore: 98,
@@ -59,7 +59,7 @@ export const mockSuppliers: Supplier[] = [
   {
     id: 'sup-mashhad-leather',
     name: 'چرم مشهد',
-    logo: 'https://web-cdn.snapp.ir/fintech/merchant-growth/img/mashadleather-large.png',
+    logo: '/catalog-icons/shopping-bag.svg',
     rating: 4.8,
     totalProducts: 230,
     deliveryScore: 97,
@@ -70,7 +70,7 @@ export const mockSuppliers: Supplier[] = [
   {
     id: 'sup-janebi',
     name: 'جانبی',
-    logo: 'https://web-cdn.snapp.ir/fintech/merchant-growth/img/janebi-large.png',
+    logo: '/catalog-icons/headphones.svg',
     rating: 4.9,
     totalProducts: 920,
     deliveryScore: 99,
@@ -81,7 +81,7 @@ export const mockSuppliers: Supplier[] = [
   {
     id: 'sup-soorati',
     name: 'صورتی',
-    logo: 'https://web-cdn.snapp.ir/fintech/merchant-growth/img/soorati-large.png',
+    logo: '/catalog-icons/heart.svg',
     rating: 4.7,
     totalProducts: 190,
     deliveryScore: 96,
@@ -92,7 +92,7 @@ export const mockSuppliers: Supplier[] = [
   {
     id: 'sup-gene-sabz',
     name: 'ژن سبز',
-    logo: 'https://web-cdn.snapp.ir/fintech/merchant-growth/img/gene-sabz-large.png',
+    logo: '/catalog-icons/leaf.svg',
     rating: 4.8,
     totalProducts: 150,
     deliveryScore: 97,
@@ -103,7 +103,7 @@ export const mockSuppliers: Supplier[] = [
   {
     id: 'sup-soo-gold',
     name: 'طلای سو',
-    logo: 'https://web-cdn.snapp.ir/fintech/merchant-growth/img/soogold-gallery-large.png',
+    logo: '/catalog-icons/gem.svg',
     rating: 4.9,
     totalProducts: 85,
     deliveryScore: 99,
@@ -114,7 +114,7 @@ export const mockSuppliers: Supplier[] = [
   {
     id: 'sup-shopino',
     name: 'شاپینو',
-    logo: 'https://web-cdn.snapp.ir/fintech/merchant-growth/img/shop-ino-large.png',
+    logo: '/catalog-icons/store.svg',
     rating: 4.7,
     totalProducts: 310,
     deliveryScore: 95,
@@ -125,7 +125,7 @@ export const mockSuppliers: Supplier[] = [
   {
     id: 'sup-iran-ketab',
     name: 'ایران کتاب',
-    logo: 'https://web-cdn.snapp.ir/fintech/merchant-growth/img/iran-ketab-large.png',
+    logo: '/catalog-icons/book-open.svg',
     rating: 4.9,
     totalProducts: 540,
     deliveryScore: 99,

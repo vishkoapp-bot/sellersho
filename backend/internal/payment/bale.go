@@ -36,10 +36,11 @@ func NewBaleClient(username, botToken, providerToken string) (*BaleClient, error
 		return nil, errors.New("Bale bot username and payment credentials are invalid or incomplete")
 	}
 	return &BaleClient{
-		endpoint:      "https://tapi.bale.ai/bot" + botToken + "/",
+		endpoint:      "https://" + baleAPIHost + "/bot" + botToken + "/",
 		providerToken: providerToken,
 		username:      username,
 		http: &http.Client{
+			Transport:     newBaleTransport(),
 			Timeout:       6 * time.Second,
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},

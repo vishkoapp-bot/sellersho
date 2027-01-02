@@ -42,7 +42,8 @@ export default defineConfig({
           }
           for (const item of files) {
             if (item.type !== 'chunk') continue;
-            if ((path !== 'app' && item.name === 'partnerRoutes') ||
+            if ((path === 'join' && item.name === 'JoinView') ||
+                (path !== 'app' && path !== 'join' && item.name === 'partnerRoutes') ||
                 (path !== 'join' && item.name === 'App') ||
                 (path !== 'app' && path !== 'join' && item.name === 'PartnerEntry')) {
               preload(item.fileName);

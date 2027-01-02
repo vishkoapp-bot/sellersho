@@ -45,7 +45,7 @@ test('mobile proposal removes photos by touch, including while another photo upl
   });
   const cssBuild = await buildStyles({
     configFile: false, plugins: [tailwindcss()], logLevel: 'silent',
-    build: { write: false, rollupOptions: { input: 'src/index.css' } },
+    build: { write: false, rollupOptions: { input: 'scripts/fixtures/panels.css' } },
   });
   const outputs = Array.isArray(cssBuild) ? cssBuild : [cssBuild];
   const css = outputs.flatMap(result => 'output' in result ? result.output : [])

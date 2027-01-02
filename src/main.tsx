@@ -35,7 +35,7 @@ async function bootstrap() {
     if (path !== currentPath) window.history.replaceState(null, '', path + search + hash);
     const publicJoin = partnerDocument && hasPublicMarkup;
     const Root = publicJoin
-      ? (await import('./components/views/partnerRoutes')).JoinEntry
+      ? (await import('./components/views/JoinView')).JoinEntry
       : (await import('./App')).default;
     const app = <React.StrictMode><ErrorBoundary><Root /></ErrorBoundary></React.StrictMode>;
     if (root) root.render(app);

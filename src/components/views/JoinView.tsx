@@ -1,3 +1,4 @@
+import './partner-campaign.css';
 import { Suspense, useEffect, useSyncExternalStore } from 'react';
 import { AuthProvider } from '../../context/AuthContext';
 import { useVerifiedCapabilities } from '../common/WorkspaceMenu';

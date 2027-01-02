@@ -1,0 +1,9 @@
+@import "./components/common/merchant.css";
+@import "./components/seller/seller.css";
+@import "./components/supplier/supplier.css";
+@import "./components/common/shopWorkspace.css";
+@import "./components/supplier/supplierWorkspace.css";
+@import "./components/seller/sellerWorkspace.css";
+@import "./components/admin/admin.css";
+@import "./components/admin/office.css";
+@import "./components/warehouse/warehouse.css";

@@ -8,7 +8,7 @@ import { build as buildStyles } from 'vite';
 import type { AdminSupplierRow, SupplierDetail } from './AdminSuppliersTab';
 
 test('admin can find a supplier on a later page and review and reject its request on a phone', { timeout: 90000 }, async () => {
-  const css = await buildStyles({ configFile: false, plugins: [tailwindcss()], logLevel: 'silent', build: { write: false, rollupOptions: { input: 'src/index.css' } } });
+  const css = await buildStyles({ configFile: false, plugins: [tailwindcss()], logLevel: 'silent', build: { write: false, rollupOptions: { input: 'scripts/fixtures/panels.css' } } });
   const outputs = (Array.isArray(css) ? css : [css]).flatMap(result => 'output' in result ? result.output : []);
   const styles = outputs.find(output => output.type === 'asset' && output.fileName.endsWith('.css'));
   assert.ok(styles?.type === 'asset');

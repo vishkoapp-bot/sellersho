@@ -1,6 +1,6 @@
 import { SupplierBrandPage } from './SupplierBrandPage';
 import { ProductSection, QuickStock, SupplierRevisionFields } from './SupplierRevisionFields';
-import { loadPublishedProduct, priceStockDraft, priceStockIssue, revisionLines, type EditTarget, type PublishedProduct } from './supplierRevision';
+import { loadPublishedProduct, priceStockDraft, priceStockIssue, revisionLines, singleSKU, usesModelPrices, type EditTarget, type PublishedProduct } from './supplierRevision';
 import { ProductEditorWorkspace } from './ProductEditorWorkspace';
 import { ProposalSelect } from './ProposalSelect';
 import { isUploadPath } from '../../services/contentPolicy';
@@ -1120,6 +1120,8 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
     </fieldset>
   );
   const reviewVariantCount = prices ? prices.models.filter(row => !row.removed).length : variants.filter((v) => v.selected !== false).length;
+  const simpleReview = !admin && (published ? singleSKU(published) : productType === 'simple');
+  const simpleSale = prices ? prices.models[0]?.options.salePrice : variants[0]?.salePrice;
   const reviewActiveCosts = prices ? (prices.models.length ? prices.models.filter(row => row.active && !row.removed)
     .map(row => Number(row.price || prices.price)) : [Number(prices.price)]).filter(n => Number.isSafeInteger(n) && n > 0) : variants.filter((v) => v.active && v.selected !== false).map((v) => Number(v.cost)).filter((n) => Number.isSafeInteger(n) && n > 0);
   const reviewMinCost = reviewActiveCosts.length > 0 ? Math.min(...reviewActiveCosts) : null;
@@ -1500,15 +1502,26 @@ function ProposalWizard({ returnAction, warranties, sessionToken, onOpenWarehous
             {reviewRow('توضیحات', descPreview || '—', 1)}
             {reviewRow('موضوع', nicheTitle, 1)}
             {activeChanged && reviewRow('وضعیت فروش', active ? 'فعال' : 'غیرفعال', 2)}
-            {!central && prices && reviewRow('قیمت پیشنهادی شما', fa(Number(prices.price)) + ' تومان', 2)}
-            {published && prices && prices.models.filter(row => changedModels.has(row.id)).map(row => <React.Fragment key={row.id}>
+            {!central && simpleReview && <>
+              {reviewRow('قیمت پیشنهادی شما', previewPrice || '—', 2)}
+              {reviewRow('موجودی کالا', fa(initialStock) + ' عدد', 2)}
+              {simpleSale && reviewRow('قیمت تخفیف‌دار', fa(Number(simpleSale)) + ' تومان', 2)}
+            </>}
+            {!central && published && prices && !usesModelPrices(published, prices) && reviewRow('قیمت پیشنهادی شما', fa(Number(prices.price)) + ' تومان', 2)}
+            {!simpleReview && published && prices && prices.models.filter(row => changedModels.has(row.id)).map(row => <React.Fragment key={row.id}>
               {reviewRow(row.name, row.removed ? 'حذف مدل' : [
                 !published.models.some(item => item.id === row.id) ? 'مدل جدید' : '',
                 row.isDefault ? 'پیش‌فرض' : '', fa(row.images.length) + ' تصویر', row.active ? 'فعال' : 'غیرفعال', row.price ? fa(Number(row.price)) + ' تومان' : 'قیمت کالا',
+                row.options.salePrice ? 'حراج ' + fa(Number(row.options.salePrice)) + ' تومان' : '',
                 published.target.product.schemaVersion === 2 ? fa(Number(row.stock)) + ' عدد' : ''].filter(Boolean).join(' · '), 2)}
             </React.Fragment>)}
             {admin && prices && edits.some(line => line.operation === 'stock') && reviewRow('علت اصلاح موجودی', prices.reason, 2)}
-            {!central && reviewRow('تنوع‌ها', `${fa(reviewVariantCount)} تنوع • ${fa(initialStock)} موجودی • ${reviewMinCost !== null ? `${fa(reviewMinCost)} تومان` : '—'}`, 2)}
+            {!central && !simpleReview && reviewRow('تنوع‌ها', `${fa(reviewVariantCount)} تنوع • ${fa(initialStock)} موجودی • ${previewPrice || '—'}`, 2)}
+            {!published && !simpleReview && variants.filter(row => row.selected !== false && row.active).map(row =>
+              <React.Fragment key={row.id}>{reviewRow(row.name, [
+                fa(Number(row.cost)) + ' تومان', fa(Number(row.stock)) + ' عدد',
+                row.salePrice ? 'حراج ' + fa(Number(row.salePrice)) + ' تومان' : '',
+              ].filter(Boolean).join(' · '), 2)}</React.Fragment>)}
             {reviewRow('گارانتی', faText(warranty) + (warrantySent ? ' · درخواست ارسال شد' : ''), 2)}
             {published && !central && supplyOption && reviewRow('مهلت تأمین', supplyOption === '3day' ? '۳ روز' : supplyOption === '3hour_local' ? '۳ ساعت (محلی)' : '۱ روز', 3)}
             {!central && reviewRow('آماده‌سازی', `${formatSep(prepDays)} روز`, 3)}

@@ -30,6 +30,8 @@ export interface DraftProductSKU {
     lengthCm: string;
     widthCm: string;
     heightCm: string;
+    /** Older drafts only carry salePrice. Remember a newly checked, still empty sale. */
+    saleEnabled?: boolean;
     /** P1(c): sale price (Toman, final customer price); '' = no sale. */
     salePrice: string;
     /** P1(c): sale window, datetime-local strings; '' = open-ended. */
@@ -126,10 +128,10 @@ export function serializeProductDraft(schema: ProductSchema, rows: DraftProductS
         // end after start. Whether the sale is below the regular price
         // is enforced server-side (the 3-tier price is not computable
         // in the propose form); the server error surfaces as-is.
-        if (row.salePrice.trim() !== '') {
+        if (row.saleEnabled || row.salePrice.trim() !== '') {
             const s = posInt(row.salePrice);
-            if (s === undefined || s <= 0)
-                throw Error(`قیمت حراج «${row.name}» را درست وارد کنید.`);
+            if (s === undefined || s <= 0 || s > 1e12 || s % 100 !== 0)
+                throw Error(`قیمت حراج «${row.name}» باید عددی مثبت و مضرب ۱۰۰ تومان باشد.`);
             const from = row.saleFrom.trim() ? new Date(row.saleFrom).getTime() : NaN;
             const to = row.saleTo.trim() ? new Date(row.saleTo).getTime() : NaN;
             if (row.saleFrom.trim() && !Number.isFinite(from))
@@ -167,8 +169,8 @@ export function serializeProductDraft(schema: ProductSchema, rows: DraftProductS
         width_mm: v.widthCm.trim() === '' ? null : Number(v.widthCm) * 10,
         height_mm: v.heightCm.trim() === '' ? null : Number(v.heightCm) * 10,
         sale_price: v.salePrice.trim() === '' ? null : Number(v.salePrice),
-        sale_from: toISO(v.saleFrom),
-        sale_to: toISO(v.saleTo),
+        sale_from: v.salePrice ? toISO(v.saleFrom) : null,
+        sale_to: v.salePrice ? toISO(v.saleTo) : null,
         shipping_class: v.shippingClass.trim() || null,
         tax_class: v.taxClass.trim() || null })) };
 }

@@ -241,6 +241,14 @@ test('a first proposal survives a niche retry and draft reload, then returns for
   assert.equal(await page.$('input[aria-label="قیمت پیشنهادی شما"]'), null);
   await page.click('input[name="productType"]');
   assert.equal(await page.$('input[aria-label^="ایجاد ترکیب"]'), null);
+  assert.equal(await page.$$eval('[data-sku-id] input[inputmode="numeric"]', inputs => inputs.length), 2);
+  const saleToggle = 'input[aria-label="فعال کردن حراج"]';
+  const saleInput = 'input[aria-label="قیمت حراج"]';
+  assert.equal(await page.$(saleInput), null);
+  await page.click(saleToggle);
+  await typeText(saleInput, '۹۰۰۰');
+  await page.click(saleToggle);
+  assert.equal(await page.$(saleInput), null);
   await typeText('input[aria-label="قیمت پیشنهادی شما"]', '۱۰۰۰۰');
   await page.waitForFunction(() => Object.keys(localStorage).some(key => {
     if (!key.startsWith('sellersho:supplier-propose-draft:')) return false;
@@ -274,6 +282,7 @@ test('a first proposal survives a niche retry and draft reload, then returns for
   assert.equal(writes.length, 1);
   const request = writes[0];
   assert.equal(request.imageUrl, cover);
+  assert.equal((request.variants as { sale_price: number | null }[])[0].sale_price, null);
   assert.deepEqual(request.imageUrls, [cover]);
   assert.deepEqual(request.nicheIds, ['handbag-originals']);
   assert.equal(request.supplierBaseCost, 10000);
@@ -408,6 +417,7 @@ test('multi-model submission keeps the draft on rejection and verifies an uncert
   let submittedMany: Record<string, unknown> | undefined;
   let attempts = 0;
   const { page, base, clickButton } = await openSupplierFixture(t, (path, method, body) => {
+    if (path === '/categories/handbag/product-attributes') return { body: { attributes: [], brands: [] } };
     if (path === '/niches') return { body: [niche] };
     if (path === '/supplier/products/origin-warehouses') return { body: [{ id: 'chosen-origin', name: 'انبار محل نگهداری', cityName: 'شیراز' }] };
     if (path === '/supplier/products/propose' && method === 'POST') {
@@ -436,17 +446,29 @@ test('multi-model submission keeps the draft on rejection and verifies an uncert
         { id: axis, name: 'اندازه', source: 'requested', role: 'axis', values },
       ] },
       variants: values.map(({ id, label }, i) => ({ id: crypto.randomUUID(), selection: { [axis]: id },
-        name: 'اندازه: ' + label, cost: '12000', stock: String(i * 3), active: true, selected: true })),
+        name: 'اندازه: ' + label, cost: i ? '14000' : '12000', stock: String(i * 3), active: true, selected: true })),
       weightGrams: '450', lengthCm: '25', widthCm: '15', heightCm: '10',
     }));
   }, leaf, niche, productTitle, cover);
   await page.goto(`${base}?section=products&view=propose`);
   const submit = () => clickButton('فرستادن برای بررسی مدیر');
+  await page.click('.supply-progress li:nth-child(2) button');
+  await page.waitForSelector('[data-sku-id]');
+  assert.equal(await page.$$eval('[data-sku-id] > .supply-pair input[inputmode="numeric"]', inputs => inputs.map(input => input.value).join('|')), '۱۲٬۰۰۰|۰|۱۴٬۰۰۰|۳');
+  assert.equal(await page.$('input[aria-label^="قیمت حراج"]'), null);
+  await page.click('input[aria-label^="فعال کردن حراج"]');
+  assert.equal((await page.$$('input[aria-label^="قیمت حراج"]')).length, 1);
+  await page.type('input[aria-label^="قیمت حراج"]', '13300');
+  await clickButton('ادامه');
+  await page.waitForSelector('button[id$="-fulfillment"]');
+  await clickButton('ادامه');
   await submit();
   await page.waitForSelector('.proposal-actions [role=alert]');
   assert.equal(attempts, 1);
   assert.equal(submittedMany?.stock, 3);
-  assert.equal((submittedMany?.variants as unknown[]).length, 2);
+  assert.equal(submittedMany?.supplierBaseCost, 12000);
+  const rows = submittedMany?.variants as Array<{ supplier_base_cost: number; stock: number; sale_price: number | null }>;
+  assert.deepEqual(rows.map(row => [row.supplier_base_cost, row.stock, row.sale_price]), [[12000, 0, 13300], [14000, 3, null]]);
   await page.reload();
   await submit();
   await page.waitForFunction(() => document.querySelector('.proposal-actions [role=alert]')?.textContent?.includes('در انتظار بررسی'));
@@ -547,24 +569,27 @@ test('published product edits and sale suspension await approval and leave the c
   assert.equal((writes[2] as {lengthMm:number}).lengthMm, 503);
 });
 
-for (const sku of [false, true]) test('one revision for price, inventory and model edits — ' + (sku ? 'SKU' : 'legacy'), { timeout: 45000 }, async t => {
+for (const kind of ['legacy', 'simple', 'variable']) test('one revision for price, inventory and model edits — ' + kind, { timeout: 45000 }, async t => {
+  const sku = kind !== 'legacy';
+  const simple = kind === 'simple';
   const writes: { edits: {operation: string; changes: any}[] }[] = [];
   const { page, base, clickButton } = await openSupplierFixture(t, (path, method, body) => {
     if (path === '/supplier/products') return { body: [{ id: 'p1', title: productTitle, stock: 3, supplierBaseCost: 10000,
-      schemaVersion: sku ? 2 : 1, isActive: true, offerReady: true }] };
+      productType: kind, schemaVersion: sku ? 2 : 1, isActive: true, offerReady: true }] };
     if (path === '/categories/handbag/product-attributes') return { body: { attributes: [], brands: [] } };
     if (path === '/categories') return { body: [leaf] };
     if (path === '/niches') return { body: [niche] };
     if (path === '/supplier/products/proposals' && writes.length === 2) return { body: [{
       id: 'edit-1', entity_type: 'product_amendment', productId: 'p1', title: productTitle, status: 'rejected',
       operation: 'revision', changes: writes[1], previous: { edits: [
-        { changes: 10000 }, { changes: { stock: sku ? 2 : 3 } }, { changes: { price: 15000 } }, { changes: { name: 'کیف آبی', active: true } },
+        { changes: 10000 }, { changes: { stock: sku ? 2 : 3 } }, { changes: { price: 15000 } },
+        { changes: simple ? { sale: 9000, from: null, to: null } : { name: 'کیف آبی', active: true } },
       ] }, rejection_reason: 'قیمت را بازبینی کنید.',
     }] };
     if (path === '/supplier/products/p1/images') return { body: [{ id: 'primary', imageUrl: cover }] };
     if (path === '/supplier/products/p1/variants') return { body: { variants: sku ? [
-      { id: 'first', variant_name: 'کیف آبی', stock: 2, spnc: 'SKU1', inventory_mode: 'tracked', supplier_base_cost: 15000, is_default: true },
-      { id: 'second', variant_name: 'کیف سبز', stock: 1, spnc: 'SKU2', inventory_mode: 'legacy' },
+      { id: 'first', variant_name: 'کیف آبی', stock: 2, spnc: 'SKU1', inventory_mode: 'tracked', supplier_base_cost: 15000, is_default: true, sale_price: simple ? 9000 : null },
+      ...(simple ? [] : [{ id: 'second', variant_name: 'کیف سبز', stock: 1, spnc: 'SKU2', inventory_mode: 'legacy' }]),
     ] : [] } };
     if (path === '/supplier/products/p1/details') return { body: {
       title: productTitle, categorySlug: leaf.slug, nicheIds: [niche.id], brand: 'برند اولیه', barcode: '0007', warranty: 'گارانتی پیشین',
@@ -583,8 +608,8 @@ for (const sku of [false, true]) test('one revision for price, inventory and mod
   await clickButton('ویرایش کالا');
   await page.waitForSelector('.supply-proposal input[id$="-title"]');
   await page.click('.supply-progress li:nth-child(2) button');
-  const fill = async (name: string, text: string) => {
-    const input = await page.waitForFunction((name) => [...document.querySelectorAll('.proposal-editor label')].find(l => l.textContent?.includes(name))?.querySelector('input'), {}, name);
+  const fill = async (name: string, text: string, index = 0) => {
+    const input = await page.waitForFunction((name, index) => [...document.querySelectorAll('.proposal-editor label')].filter(l => l.textContent?.includes(name))[index]?.querySelector('input'), {}, name, index);
     const control = input.asElement();
     assert.ok(control);
     await control.evaluate(el => {
@@ -594,14 +619,23 @@ for (const sku of [false, true]) test('one revision for price, inventory and mod
     });
     await page.keyboard.sendCharacter(text);
   };
-  await fill('قیمت پیشنهادی شما', '۱۲٬۰۰۰');
-  if (sku) {
+  if (simple) {
+    const prices = await page.$$eval('.revision-prices input', inputs => inputs.map(input => input.value));
+    assert.deepEqual(prices, ['۱۵٬۰۰۰', '۲']);
+    assert.ok(await page.$('input[aria-label="فعال کردن حراج"]:checked'));
+    await page.click('input[aria-label="فعال کردن حراج"]');
+    assert.equal(await page.$('input[aria-label="قیمت حراج"]'), null);
+  }
+  if (kind === 'variable') {
+    assert.equal(await page.$$eval('.revision-prices label', labels => labels.filter(label => label.textContent?.includes('قیمت')).length), 2);
+    assert.equal(await page.$('input[aria-label^="قیمت حراج"]'), null);
+    await fill('قیمت مدل', '۱۲٬۰۰۰', 1);
     await page.waitForFunction(() => document.querySelector('.proposal-editor')?.textContent?.includes('به‌صورت مستقل قابل تغییر نیست'));
     await page.click('.proposal-editor fieldset fieldset .revision-section > summary');
     await fill('نام مدل', 'کیف آبی روشن');
     await fill('قیمت مدل', '١٣٠٠٠');
-  }
-  await fill(sku ? 'موجودی مدل' : 'موجودی کالا', '۰');
+  } else await fill('قیمت پیشنهادی شما', '۱۲٬۰۰۰');
+  await fill(kind === 'variable' ? 'موجودی مدل' : 'موجودی کالا', '۰');
   assert.doesNotMatch(await page.$eval('.proposal-editor', el => el.textContent ?? ''), /علت اصلاح موجودی/);
   assert.equal(writes.length, 0);
   await clickButton('ادامه');
@@ -623,10 +657,13 @@ for (const sku of [false, true]) test('one revision for price, inventory and mod
   assert.equal(writes.length, 2);
   assert.deepEqual(writes[0], writes[1]);
   const { edits } = writes[1];
-  assert.deepEqual(edits.map(e => e.operation), sku ? ['pricing', 'stock', 'variants/first/pricing', 'variants/first/model'] : ['pricing', 'stock']);
+  assert.deepEqual(edits.map(e => e.operation), sku ? ['pricing', 'stock', 'variants/first/pricing', simple ? 'variants/first/sale' : 'variants/first/model'] : ['pricing', 'stock']);
   assert.equal(edits[0].changes.new_supplier_base_cost, 12000);
   assert.deepEqual(edits[1].changes, { new_stock: 0, reason: 'ویرایش دستی موجودی توسط تأمین‌کننده', expectedStock: sku ? 2 : 3, ...(sku ? { variantId: 'first' } : {}) });
-  if (sku) {
+  if (simple) {
+    assert.equal(edits[2].changes.supplierBaseCost, 12000);
+    assert.deepEqual(edits[3].changes, { salePrice: null });
+  } else if (sku) {
     assert.equal(edits[2].changes.supplierBaseCost, 13000);
     assert.equal(edits[3].changes.name, 'کیف آبی روشن');
   }
@@ -640,7 +677,8 @@ for (const sku of [false, true]) test('one revision for price, inventory and mod
   assert.ok(restored.includes('۱۲٬۰۰۰') && restored.includes('۰'));
   assert.doesNotMatch(await page.$eval('.proposal-editor', el => el.textContent ?? ''), /علت اصلاح موجودی/);
   assert.ok(!restored.includes('ویرایش دستی موجودی توسط تأمین‌کننده'));
-  if (sku) assert.ok(restored.includes('کیف آبی روشن') && restored.includes('۱۳٬۰۰۰'));
+  if (simple) assert.equal(await page.$('input[aria-label="قیمت حراج"]'), null);
+  if (kind === 'variable') assert.ok(restored.includes('کیف آبی روشن') && restored.includes('۱۳٬۰۰۰'));
 });
 
 test('editing retries a missing response, protects the proposal draft and searches a large model list', { timeout: 45000 }, async t => {

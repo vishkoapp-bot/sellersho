@@ -142,22 +142,45 @@ export function modelOptions(model: SupplierProductVariantDto) {
     widthMm: String(model.width_mm ?? ''), heightMm: String(model.height_mm ?? ''),
     min: String(model.min_cart_qty ?? 1), max: String(model.max_cart_qty ?? ''),
     shippingClass: model.shipping_class ?? '', taxClass: model.tax_class ?? '',
-    salePrice: String(model.sale_price ?? ''), saleFrom: model.sale_from ?? '', saleTo: model.sale_to ?? '',
+    saleEnabled: !!model.sale_price, salePrice: String(model.sale_price ?? ''), saleFrom: model.sale_from ?? '', saleTo: model.sale_to ?? '',
   };
 }
 
-export function priceStockDraft({ removed, added, proposed: product, proposedModels: models, reason }: PublishedProduct) {
+export function priceStockDraft({ target, removed, added, proposed: product, proposedModels: models, reason }: PublishedProduct) {
   return {
     price: String(product.supplierBaseCost ?? ''), stock: String(product.stock ?? ''), reason,
     models: [...models, ...added].map(model => ({
       isDefault: !!model.is_default, options: modelOptions(model), removed: removed.has(model.id), images: model.images ?? [], selection: model.selection ?? {},
-      id: model.id, name: model.variant_name, price: String(model.supplier_base_cost ?? ''),
+      id: model.id, name: model.variant_name,
+      price: String(model.supplier_base_cost ?? (target.admin ? '' : product.supplierBaseCost ?? '')),
       stock: String(model.stock ?? ''), active: model.is_active !== false,
     })),
   };
 }
 
 export type PriceStockDraft = ReturnType<typeof priceStockDraft>;
+
+export function singleSKU({ target: { product }, models }: PublishedProduct) {
+  return product.schemaVersion === 2 && models.length === 1 && product.productType !== 'variable'
+    && product.productSchema?.type !== 'variable' && !product.productSchema?.attributes?.some(axis => axis.role === 'axis');
+}
+
+export function usesModelPrices(source: PublishedProduct, prices: PriceStockDraft) {
+  return !source.target.admin && prices.models.some(row => !row.removed);
+}
+
+// Match creation's minimum active cost only when the supplier edits prices
+// or the active assortment. A stock-only save must never reprice old products.
+function revisionBasePrice(source: PublishedProduct, prices: PriceStockDraft) {
+  if (!usesModelPrices(source, prices)) return prices.price;
+  const changed = prices.models.some((row, i) => {
+    const before = source.models[i];
+    return !before || row.removed || row.active !== (before.is_active !== false)
+      || row.price !== String(before.supplier_base_cost ?? source.target.product.supplierBaseCost ?? '');
+  });
+  const active = prices.models.filter(row => row.active && !row.removed);
+  return changed && active.length ? String(Math.min(...active.map(row => Number(row.price)))) : prices.price;
+}
 
 export function revisionLines(source: PublishedProduct, details: SupplierDetails, prices: PriceStockDraft,
                               origin: string, supplyOption: string, images: string[]): RevisionLine[] {
@@ -173,8 +196,9 @@ export function revisionLines(source: PublishedProduct, details: SupplierDetails
   if (supplyOption && supplyOption !== product.supplyOption) {
     edits.push({ operation: 'supply-option', changes: { supply_option: supplyOption } });
   }
-  if (prices.price !== String(product.supplierBaseCost ?? '')) {
-    edits.push({ operation: 'pricing', changes: { new_supplier_base_cost: Number(prices.price) } });
+  const basePrice = revisionBasePrice(source, prices);
+  if (basePrice !== String(product.supplierBaseCost ?? '')) {
+    edits.push({ operation: 'pricing', changes: { new_supplier_base_cost: Number(basePrice) } });
   }
   const stockLine = (value: string, initial: number, variantId?: string) => {
     if (value !== String(initial)) edits.push({ operation: 'stock', changes: {
@@ -200,8 +224,10 @@ export function revisionLines(source: PublishedProduct, details: SupplierDetails
     if (source.target.canManageStock && product.schemaVersion === 2 && original.inventory_mode !== 'legacy') {
       stockLine(model.stock, original.stock, model.id);
     }
-    if (model.price !== String(original.supplier_base_cost ?? '')) {
-      edits.push({ operation: prefix + 'pricing', changes: model.price ? { supplierBaseCost: Number(model.price) } : { clear: true } });
+    // Keep an inherited cost implicit unless the new base would change it.
+    const price = !source.target.admin && original.supplier_base_cost == null && model.price === basePrice ? '' : model.price;
+    if (price !== String(original.supplier_base_cost ?? '')) {
+      edits.push({ operation: prefix + 'pricing', changes: price ? { supplierBaseCost: Number(price) } : { clear: true } });
     }
     const prior = modelOptions(original);
     const options = model.options;
@@ -239,7 +265,7 @@ export function priceStockIssue(source: PublishedProduct, prices: PriceStockDraf
   const sku = source.target.product.schemaVersion === 2;
   const valid = (s: string) => /^\d+$/.test(s) && Number.isSafeInteger(Number(s));
   const badStock = (s: string) => !valid(s) || Number(s) > 2147483647;
-  if (!valid(prices.price) || !Number(prices.price)) return 'قیمت پیشنهادی شما باید بیشتر از صفر باشد.';
+  if (!usesModelPrices(source, prices) && (!valid(prices.price) || !Number(prices.price))) return 'قیمت پیشنهادی شما باید بیشتر از صفر باشد.';
   const axes = source.target.product.productSchema?.attributes?.filter(a => a.role === 'axis') ?? [];
   const live = prices.models.filter(row => !row.removed);
   for (const row of prices.models.slice(source.models.length)) {
@@ -250,10 +276,14 @@ export function priceStockIssue(source: PublishedProduct, prices: PriceStockDraf
   for (const { options: o } of live) {
     if (!valid(o.min) || Number(o.min) < 1 || (o.max && (!valid(o.max) || Number(o.max) < Number(o.min)))) return 'حداقل و حداکثر خرید مدل را بررسی کنید.';
     if ([o.weightGrams, o.lengthMm, o.widthMm, o.heightMm, o.salePrice].some(n => n && (!valid(n) || Number(n) < 1))) return 'مقدارهای مدل باید عدد مثبت باشند.';
+    if (o.saleEnabled && !o.salePrice) return 'قیمت تخفیف‌دار را وارد کنید یا حراج را غیرفعال کنید.';
+    if (o.salePrice && Number(o.salePrice) % 100 !== 0) return 'قیمت تخفیف‌دار باید مضرب ۱۰۰ تومان باشد.';
     if (o.salePrice && o.saleFrom && o.saleTo && Date.parse(o.saleTo) <= Date.parse(o.saleFrom)) return 'پایان تخفیف باید پس از شروع آن باشد.';
   }
   if (live.some(row => !row.name.trim())) return 'نام هر مدل را وارد کنید.';
-  if (live.some(row => row.price && (!valid(row.price) || !Number(row.price)))) return 'قیمت مدل را اصلاح کنید یا برای استفاده از قیمت کالا خالی بگذارید.';
+  if (live.some(row => (row.price || (!source.target.admin && row.active)) && (!valid(row.price) || !Number(row.price)))) {
+    return singleSKU(source) ? 'قیمت پیشنهادی شما باید بیشتر از صفر باشد.' : 'برای هر تنوع فعال، قیمت معتبر وارد کنید.';
+  }
   if (sku ? live.some(row => badStock(row.stock)) : badStock(prices.stock)) return 'موجودی را با عدد صحیح از صفر تا ۲٬۱۴۷٬۴۸۳٬۶۴۷ وارد کنید.';
   if (source.target.admin && stockChanged(source, prices) && !prices.reason.trim()) return 'علت اصلاح موجودی را وارد کنید.';
 }

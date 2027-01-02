@@ -24,6 +24,47 @@ export const formatSep = (raw: string): string => {
 
 export const parseSep = (raw: string): string => inputDigits(raw).replace(/[^0-9]/g, '');
 
+type SaleDraft = Pick<DraftProductSKU, 'saleEnabled' | 'salePrice' | 'saleFrom' | 'saleTo'>;
+
+export function SupplierSaleFields({ sale, onChange, model, disabled, storedDates }: {
+  sale: SaleDraft;
+  onChange: (patch: Partial<SaleDraft>) => void;
+  model?: string;
+  disabled?: boolean;
+  storedDates?: boolean;
+}) {
+  const enabled = !!(sale.saleEnabled || sale.salePrice);
+  const suffix = model ? ' تنوع ' + model : '';
+  const title = disabled ? lockedField : undefined;
+  const displayedDate = (value: string) => {
+    if (!storedDates || !value) return value;
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? '' : new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  };
+  return <div className="supply-form">
+    <label className="merchant-line">
+      <input type="checkbox" checked={enabled} disabled={disabled} title={title} aria-label={'فعال کردن حراج' + suffix}
+        onChange={event => onChange(event.target.checked ? { saleEnabled: true } :
+          { saleEnabled: false, salePrice: '', saleFrom: '', saleTo: '' })} />
+      فعال کردن حراج
+    </label>
+    {enabled && <>
+      <p className="merchant-meta">قیمت نهایی خریدار باید مضرب ۱۰۰ تومان، بالاتر از قیمت مرجع و کمتر از قیمت عادی فروشگاه مرکزی باشد.</p>
+      <div className="supply-pair">
+        <label className="supply-field">قیمت تخفیف‌دار (تومان)
+          <input aria-label={'قیمت حراج' + suffix} disabled={disabled} title={title} inputMode="numeric"
+            className="supply-input" value={formatSep(sale.salePrice)} onChange={event => onChange({ saleEnabled: true, salePrice: parseSep(event.target.value) })} />
+        </label>
+        {(['saleFrom', 'saleTo'] as const).map(key => {
+          const label = key === 'saleFrom' ? 'شروع حراج' : 'پایان حراج';
+          return <MerchantDateTime key={key} label={label} name={label + suffix} disabled={disabled} title={title}
+            value={displayedDate(sale[key])} onChange={value => onChange({ [key]: storedDates && value ? new Date(value).toISOString() : value })} />;
+        })}
+      </div>
+    </>}
+  </div>;
+}
+
 // P2(b) class vocabularies — the backend enum (P2(b) spec). Until the
 // backend serves a list, these fixed options are what is stored; the
 // classes are never displayed on the PDP.
@@ -174,7 +215,7 @@ export function VariantDetailsEditor({ row, onChange, sessionToken, canEdit, onE
   const imageTitle = !canImage ? lockedField : uploading ? 'در حال بارگذاری…' : undefined;
   return (
     <details className="supply-detail">
-      <summary>تصویر، وزن و حراج این تنوع</summary>
+      <summary>تصویر، وزن و مشخصات این تنوع</summary>
       <div className="supply-form">
         <div className="merchant-line">
           <strong>تصویر تنوع</strong>
@@ -212,20 +253,6 @@ export function VariantDetailsEditor({ row, onChange, sessionToken, canEdit, onE
             <label className="supply-field">طول (سانتی‌متر)<input aria-label={'طول تنوع ' + row.name} disabled={!canEdit('dimensions')} title={!canEdit('dimensions') ? lockedField : undefined} placeholder="از کالا" className={inputCls} {...numInput(row.lengthCm, (v) => onChange({ lengthCm: v }))} /></label>
             <label className="supply-field">عرض (سانتی‌متر)<input aria-label={'عرض تنوع ' + row.name} disabled={!canEdit('dimensions')} title={!canEdit('dimensions') ? lockedField : undefined} placeholder="از کالا" className={inputCls} {...numInput(row.widthCm, (v) => onChange({ widthCm: v }))} /></label>
             <label className="supply-field">ارتفاع (سانتی‌متر)<input aria-label={'ارتفاع تنوع ' + row.name} disabled={!canEdit('dimensions')} title={!canEdit('dimensions') ? lockedField : undefined} placeholder="از کالا" className={inputCls} {...numInput(row.heightCm, (v) => onChange({ heightCm: v }))} /></label>
-          </div>
-
-        </div>
-        <div className="supply-form supply-rule">
-          <div className="merchant-line">
-            <strong>حراج این تنوع</strong>
-            <HelpExplainer title="قیمت حراج" text="قیمت حراج باید کمتر از قیمت عادی تنوع باشد. برای فروش بدون حراج، مبلغ را خالی بگذارید." />
-          </div>
-          <div className="supply-pair">
-            <label className="supply-field">قیمت حراج (تومان)<input aria-label={'قیمت حراج تنوع ' + row.name} disabled={!canEdit('sale_price')} title={!canEdit('sale_price') ? lockedField : undefined} inputMode="numeric" placeholder="بدون حراج" className={inputCls} value={formatSep(row.salePrice)} onChange={(e) => onChange({ salePrice: parseSep(e.target.value) })} /></label>
-            <MerchantDateTime label="شروع حراج" name={'شروع حراج تنوع ' + row.name} disabled={!canEdit('sale_price')}
-              title={!canEdit('sale_price') ? lockedField : undefined} value={row.saleFrom} onChange={value => onChange({ saleFrom: value })} />
-            <MerchantDateTime label="پایان حراج" name={'پایان حراج تنوع ' + row.name} disabled={!canEdit('sale_price')}
-              title={!canEdit('sale_price') ? lockedField : undefined} value={row.saleTo} onChange={value => onChange({ saleTo: value })} />
           </div>
 
         </div>
@@ -579,6 +606,8 @@ export function SupplierProductDefinitionEditor({ categorySlug, productType, sch
                 </label>
               </div> : <p className="merchant-meta">این ترکیب تا فعال شدن دوباره، فروخته نمی‌شود.</p>}
               {!creating && <p className="merchant-meta">این ترکیب در پیشنهاد فرستاده نمی‌شود.</p>}
+              {row.active && creating && <SupplierSaleFields sale={row} model={simpleProposal ? undefined : row.name}
+                disabled={!canEditSKUValue(row.id, 'sale_price')} onChange={patch => patchRow(row.id, patch)} />}
               {!simpleProposal && row.active && creating && <VariantDetailsEditor row={row} sessionToken={sessionToken} canEdit={field => canEditSKUValue(row.id, field)}
                 onError={setFailure} onChange={patch => patchRow(row.id, patch)} />}
             </article>;
